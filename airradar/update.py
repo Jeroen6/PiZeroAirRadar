@@ -5,12 +5,13 @@ import datetime
 import json
 import os
 import subprocess
+import time
 
 from . import __version__
 
 UPDATER = "/usr/local/bin/airradar-update"
 STATUS = "/var/lib/pizeroairradar/update.json"
-NIGHTLY_HOUR = 3        # local time; the updater does nothing when already up to date
+AUTO_HOUR = 3           # local time; the updater does nothing when already up to date
 
 
 def version():
@@ -58,8 +59,12 @@ def last_status():
         return {}
 
 
-class Nightly:
-    """Starts the updater once a night when auto_update is on."""
+AUTO_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
+
+
+class AutoUpdate:
+    """Starts the updater at AUTO_HOUR when auto_update is on and the last run
+    (by hand or automatic) is at least a day, week or month old."""
 
     def __init__(self):
         self.done_for = None
@@ -68,6 +73,10 @@ class Nightly:
         if not cfg.get("auto_update") or not available():
             return
         now = datetime.datetime.now()
-        if now.hour == NIGHTLY_HOUR and self.done_for != now.date():
-            self.done_for = now.date()
+        if now.hour != AUTO_HOUR or self.done_for == now.date():
+            return
+        self.done_for = now.date()
+        last = last_status().get("time", 0)
+        days = AUTO_DAYS.get(cfg.get("auto_update_every"), 7)
+        if time.time() - last >= days * 86400 - 6 * 3600:   # a few hours' slack: same night each time
             start_install()

@@ -44,10 +44,12 @@ DEFAULTS = {
     # request from the quick menu or settings page (Pi with NetworkManager only).
     "wifi_setup": True,
     # Updates from GitHub (sudo airradar-update, or the settings page):
-    # "release" = newest tag like v0.3.0, "main" = newest commit (test radars).
-    "update_channel": "release",
-    # Install updates by itself at night (03:00 local time).
+    # "stable" = newest release tag like v0.3.0, "alpha" = newest commit on main.
+    "update_channel": "stable",
+    # Check for (and install) a newer version by itself, at 03:00 local time,
+    # "daily", "weekly" or "monthly". A check only lists GitHub's tags.
     "auto_update": False,
+    "auto_update_every": "weekly",
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
 }
@@ -161,8 +163,11 @@ def normalize(data):
         bad("adsblol_api_key", "paste the key exactly, without spaces")
     else:
         cfg["adsblol_api_key"] = key
-    if cfg["update_channel"] not in ("release", "main"):
-        bad("update_channel", "must be release or main")
+    cfg["update_channel"] = {"release": "stable", "main": "alpha"}.get(cfg["update_channel"], cfg["update_channel"])
+    if cfg["update_channel"] not in ("stable", "alpha"):
+        bad("update_channel", "must be stable or alpha")
+    if cfg["auto_update_every"] not in ("daily", "weekly", "monthly"):
+        bad("auto_update_every", "must be daily, weekly or monthly")
     for key in ("auto_update", "trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors

@@ -2,15 +2,16 @@
 """Update the radar from GitHub: sudo airradar-update
 
 The installer keeps a git checkout in /opt/pizeroairradar/src. This fetches
-it, picks the newest release tag (v1.2.3), or the newest commit on main when
-the update channel is "main", tests the new code, installs it with
+asks GitHub for the newest release tag (v1.2.3), or the newest commit on main
+when the update channel is "alpha"; only when that is newer does it download,
+test the new code, install it with
 install.sh --app-only and checks that the radar keeps running. If the test or
 the restart fails, the previous version is put back.
 
   sudo airradar-update               install the newest version, if there is one
   sudo airradar-update --check       only say whether there is a newer version
   sudo airradar-update --rollback    go back to the version before the last update
-  sudo airradar-update --main        follow main this time (--release: release tags)
+  sudo airradar-update --alpha       follow main (alpha) this time (--stable: release tags)
   sudo airradar-update --setup-key   make a read-only key for a private GitHub repo
 """
 import argparse
@@ -82,27 +83,65 @@ def describe(rev="HEAD"):
     return git("describe", "--tags", "--always", rev, check=False) or rev[:7]
 
 
+def _git_error(e):
+    msg = str(e)
+    if any(k in msg for k in ("Authentication", "could not read Username", "Permission denied", "Repository not found")):
+        return Fail("GitHub refused access. A private repository needs a key: sudo airradar-update --setup-key")
+    return e
+
+
 def fetch():
-    say("Fetching from " + git("remote", "get-url", "origin"))
+    """Download the new commits and tags (only called when there is something newer)."""
+    say("Downloading from " + git("remote", "get-url", "origin"))
     try:
-        git("fetch", "--quiet", "--tags", "--prune", "--force", "origin", timeout=180)
+        git("fetch", "--quiet", "--tags", "--prune", "--force", "origin", timeout=300)
     except Fail as e:
-        msg = str(e)
-        if "Authentication" in msg or "could not read Username" in msg or "Permission denied" in msg \
-                or "Repository not found" in msg:
-            raise Fail("GitHub refused access. A private repository needs a key: sudo airradar-update --setup-key")
-        raise
+        raise _git_error(e)
 
 
-def target(channel):
-    """(name, commit) of the newest version on the channel."""
-    if channel == "main":
-        rev = git("rev-parse", "origin/main")
-        return describe(rev), rev
-    tags = [t for t in git("tag", "-l", "v*", "--sort=-v:refname").splitlines() if TAG_RE.match(t)]
-    if not tags:
-        raise Fail("No release yet (tags like v0.3.0). Use --main to follow the newest commit.")
-    return tags[0], git("rev-list", "-n", "1", tags[0])
+def version_key(tag):
+    return tuple(int(n) for n in tag[1:].split("."))
+
+
+def remote_target(channel):
+    """(name, commit) of the newest version on the channel. Only lists the
+    remote's tags and branches (a few kilobytes): nothing is downloaded."""
+    try:
+        if channel == "alpha":
+            out = git("ls-remote", "origin", "refs/heads/main", timeout=60)
+            if not out:
+                raise Fail("The repository has no main branch")
+            rev = out.split()[0]
+            return "main " + rev[:7], rev
+        refs = {}
+        for line in git("ls-remote", "--tags", "origin", timeout=60).splitlines():
+            sha, ref = line.split("\t")
+            name = ref[len("refs/tags/"):]
+            peeled = name.endswith("^{}")
+            name = name[:-3] if peeled else name
+            if TAG_RE.match(name) and (peeled or name not in refs):
+                refs[name] = sha   # an annotated tag's commit is the ^{} line
+    except Fail as e:
+        raise _git_error(e)
+    if not refs:
+        raise Fail("No release yet (tags like v0.3.0). Use --alpha to follow the newest commit on main.")
+    name = max(refs, key=version_key)
+    return name, refs[name]
+
+
+def is_newer(channel, name, rev):
+    head = git("rev-parse", "HEAD")
+    if rev == head:
+        return False
+    if channel == "alpha":
+        known = subprocess.run(["git", "-C", SRC, "-c", f"safe.directory={SRC}", "cat-file", "-e", rev + "^{commit}"],
+                               capture_output=True).returncode == 0
+        if not known:
+            return True    # a commit we have never downloaded
+        return subprocess.run(["git", "-C", SRC, "-c", f"safe.directory={SRC}", "merge-base", "--is-ancestor",
+                               rev, "HEAD"]).returncode != 0
+    current = git("describe", "--tags", "--abbrev=0", "--match", "v*", check=False)
+    return not TAG_RE.match(current or "") or version_key(name) > version_key(current)
 
 
 def service(prop):
@@ -200,8 +239,10 @@ def main():
     g.add_argument("--check", action="store_true", help="only report whether a newer version exists")
     g.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
     g.add_argument("--setup-key", action="store_true", help="make a read-only deploy key for a private repo")
-    p.add_argument("--main", dest="channel", action="store_const", const="main", help="follow the newest commit on main")
-    p.add_argument("--release", dest="channel", action="store_const", const="release", help="follow release tags")
+    p.add_argument("--alpha", "--main", dest="channel", action="store_const", const="alpha",
+                   help="follow the newest commit on main (alpha)")
+    p.add_argument("--stable", "--release", dest="channel", action="store_const", const="stable",
+                   help="follow release tags (stable)")
     p.add_argument("--json", action="store_true", help="with --check: print the result as JSON")
     args = p.parse_args()
 
@@ -212,7 +253,8 @@ def main():
     if args.setup_key:
         return setup_key()
 
-    channel = args.channel or read_config().get("update_channel", "release")
+    channel = args.channel or read_config().get("update_channel", "stable")
+    channel = {"main": "alpha", "release": "stable"}.get(channel, channel)
     try:
         if args.rollback:
             try:
@@ -226,19 +268,17 @@ def main():
             say(f"Now running {describe()}")
             return 0
 
-        fetch()
-        name, rev = target(channel)
+        say("Asking " + git("remote", "get-url", "origin"))
+        name, rev = remote_target(channel)
         current = describe()
-        newer = rev != git("rev-parse", "HEAD") and (
-            channel == "main" or not subprocess.run(
-                ["git", "-C", SRC, "-c", f"safe.directory={SRC}", "merge-base", "--is-ancestor", rev, "HEAD"]
-            ).returncode == 0)
+        newer = is_newer(channel, name, rev)
         if args.check:
             if args.json:
                 print(json.dumps({"current": current, "latest": name, "update": newer, "channel": channel}))
             else:
                 say(f"Running {current}; newest {name} ({channel}): "
-                    + ("update available, install with: sudo airradar-update" if newer else "up to date"))
+                    + ("update available, install with: sudo airradar-update"
+                       + (f" --{args.channel}" if args.channel else "") if newer else "up to date"))
             return 10 if newer else 0
         if not newer:
             say(f"Up to date: {current}")
@@ -246,6 +286,7 @@ def main():
             return 0
         say(f"Updating {current} -> {name}")
         write_status("running", f"Updating {current} to {name}")
+        fetch()
         switch_to(rev, name)
         write_status("done", f"Updated {current} to {name}", version=name)
         say(f"Updated to {name}. Undo with: sudo airradar-update --rollback")

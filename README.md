@@ -53,12 +53,12 @@ The installer keeps a git checkout in `/opt/pizeroairradar/src`. To update:
 sudo airradar-update             # install the newest release, if there is one
 sudo airradar-update --check     # only check
 sudo airradar-update --rollback  # back to the version before the last update
-sudo airradar-update --main      # this once, the newest commit on main instead of a release
+sudo airradar-update --alpha     # this once, the newest commit on main instead of a release
 ```
 
-Or on the settings page, under **Software**: Check for updates, then Install. The same box sets the update channel (**Releases**, the default, or **Main** for a test radar) and an optional **nightly update** at 03:00 (off by default).
+Or on the settings page, under **Software**: Check for updates, then Install. The same box sets the update channel (**Stable**, the default: released versions; **Alpha**: every commit on main, for a test radar) and an optional **auto update** (off by default) that checks daily, weekly (default) or monthly at 03:00.
 
-An update fetches from GitHub, runs the new version for a few seconds without a screen, installs it with `install.sh --app-only` and checks that the radar keeps running for 30 s. If the test or the restart fails, the previous version is put back and the settings page shows why. Your settings in `/etc/pizeroairradar/config.json` are kept.
+A check only asks GitHub for its list of versions (a few kilobytes); nothing is downloaded unless there is a newer one. An update then downloads it, runs the new version for a few seconds without a screen, installs it with `install.sh --app-only` and checks that the radar keeps running for 30 s. If the test or the restart fails, the previous version is put back and the settings page shows why. Your settings in `/etc/pizeroairradar/config.json` are kept.
 
 **Releases** are git tags like `v0.3.0` on the GitHub repository. To publish one from the PC, after committing:
 
@@ -110,8 +110,8 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | --- | --- | --- |
 | `latitude`, `longitude` | Amsterdam | Home location, centre of the radar |
 | `home_label` | empty | Name shown with the home position; set when you pick an airport |
-| `update_channel` | `release` | `release` (newest tag like `v0.3.0`) or `main` (newest commit) for `airradar-update` |
-| `auto_update` | `false` | Install a newer version by itself at 03:00 |
+| `update_channel` | `stable` | `stable` (newest release tag like `v0.3.0`) or `alpha` (newest commit on main) |
+| `auto_update`, `auto_update_every` | `false`, `weekly` | Check and install a newer version by itself at 03:00: `daily`, `weekly` or `monthly` |
 | `range_km`, `range_presets_km` | 10, [5, 10, 25, 50] | Start range and the ranges a tap cycles through |
 | `source`, `fallback_source` | `adsbfi`, `adsblol` | `adsbfi`, `adsblol` or `airplaneslive` (airplanes.live now asks for a paid plan) |
 | `poll_seconds` | 5 | How often to fetch (adsb.fi allows 1 request/s) |

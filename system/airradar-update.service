@@ -1,5 +1,5 @@
 # Installed by PiZeroAirRadar install.sh. Started by the settings page (Install
-# update, and the nightly update when it is turned on), so the update survives
+# update, and the automatic update when it is turned on), so the update survives
 # the restart of airradar.service. By hand: sudo airradar-update
 [Unit]
 Description=PiZeroAirRadar update from GitHub

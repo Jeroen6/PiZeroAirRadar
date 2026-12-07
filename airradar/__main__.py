@@ -206,7 +206,7 @@ def main(argv=None):
             log.info("nmcli not found: Wi-Fi setup is off")
     if web:
         web.wifi = wifi
-    nightly = update.Nightly() if on_pi and not args.benchmark else None
+    auto_update = update.AutoUpdate() if on_pi and not args.benchmark else None
     screen_version = None
 
     running = [True]
@@ -406,8 +406,8 @@ def main(argv=None):
                     break
                 continue
             if t1 - stats.t0 >= STATS_EVERY_S:
-                if nightly:
-                    nightly.tick(cfg)
+                if auto_update:
+                    auto_update.tick(cfg)
                 log.info("%s; %d aircraft; source %s; %s", stats.line(t1), len(shown),
                          feed.status.label, api_line(cfg))
                 stats.reset(t1)

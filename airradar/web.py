@@ -93,7 +93,8 @@ def form_to_config(form, current):
         raw[key] = one(key, fmt(current.get(key, "")))
         data[key] = raw[key]
     data["rotation"] = one("rotation", "0")
-    data["update_channel"] = one("update_channel", current.get("update_channel", "release"))
+    data["update_channel"] = one("update_channel", current.get("update_channel", "stable"))
+    data["auto_update_every"] = one("auto_update_every", current.get("auto_update_every", "weekly"))
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
     for key in ("auto_update", "trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
@@ -302,7 +303,9 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
     elif errors:
         banner = '<div class="banner caution">Not saved: check the fields marked below.</div>'
 
-    channel = seg("update_channel", (("release", "RELEASES"), ("main", "MAIN")), cfg["update_channel"])
+    channel = seg("update_channel", (("stable", "STABLE"), ("alpha", "ALPHA")), cfg["update_channel"])
+    every = seg("auto_update_every", (("daily", "DAILY"), ("weekly", "WEEKLY"), ("monthly", "MONTHLY")),
+                cfg["auto_update_every"])
     if update.available():
         last = update.last_status()
         note = ""
@@ -417,10 +420,14 @@ Trails come from the regular downloads, no extra requests. 10 fps leaves the Pi 
 {upd_html}
 <div class="label">Update channel</div>
 {channel}
-<div class="hint">Releases: only tagged versions (v0.3.0). Main: every new commit, for a test radar. Save after changing it.</div>
-{toggle("auto_update", "NIGHTLY UPDATE")}
-<div class="hint">At 03:00, installs a newer version by itself. A version that fails its test or stops
-the radar is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</div>
+<div class="hint">Stable: released versions only (tags like v0.3.0). Alpha: every new commit on main, for a
+test radar. Save after changing it.</div>
+{toggle("auto_update", "AUTO UPDATE")}
+<div class="label">Check</div>
+{every}
+<div class="hint">At 03:00 on that schedule the radar asks GitHub for its list of versions (a few kilobytes) and
+only downloads and installs when there is a newer one. A version that fails its test or stops the radar
+is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</div>
 </section>
 <button type="submit" class="save">SAVE</button>
 </form>
