@@ -70,8 +70,12 @@ class Stats:
     def line(self, now):
         el = max(now - self.t0, 1e-6)
         n = max(self.frames, 1)
-        return (f"{self.frames / el:.1f} fps, frame {1000 * self.work / n:.1f} ms avg "
-                f"/ {1000 * self.worst:.1f} max, {self.rows / n / 4.8:.0f}% of rows copied")
+        # Frame time is this loop's own work. On the single-core Zero the rest of
+        # the wall time goes to other threads and processes, so fps can be lower
+        # than 1000 / frame time.
+        return (f"{self.frames / el:.1f} fps, app work {1000 * self.work / n:.1f} ms/frame avg "
+                f"/ {1000 * self.worst:.1f} max ({100 * self.work / el:.0f}% of wall time), "
+                f"{self.rows / n / 4.8:.0f}% of rows copied")
 
 
 def make_display(args):
