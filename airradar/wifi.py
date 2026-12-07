@@ -11,6 +11,7 @@ another at the same time: the network list is scanned before setup starts,
 and joining ends setup mode (it comes back if joining fails).
 """
 import logging
+import os
 import random
 import re
 import shutil
@@ -105,6 +106,31 @@ def wifi_qr(ssid, password):
     q.add_data(f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;")
     q.make(fit=True)
     return q.get_matrix()
+
+
+PASSWORD_FILE = "/var/lib/pizeroairradar/wifi-setup-password"
+
+
+def setup_password(path=PASSWORD_FILE):
+    """The setup network's password: made once per radar and kept, so a phone
+    that joined before still has the right one (a new one at every start made
+    iPhones say "incorrect password" with the old saved one)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            pw = f.read().strip()
+        if len(pw) == 8 and pw.isdigit():
+            return pw
+    except OSError:
+        pass
+    pw = f"{random.SystemRandom().randrange(10**8):08d}"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(pw + "\n")
+        os.chmod(path, 0o600)
+    except OSError as e:
+        log.warning("Cannot save the setup password: %s", e)
+    return pw
 
 
 def valid_password(pw):
@@ -231,7 +257,7 @@ class WifiManager(threading.Thread):
         self._set("joining", "Starting Wi-Fi setup...")
         self.networks = scan()
         if not self.password:
-            self.password = f"{random.SystemRandom().randrange(10**8):08d}"
+            self.password = setup_password()
         nmcli("con", "delete", AP_NAME, timeout=15)
         ok, out = nmcli(
             "con", "add", "type", "wifi", "ifname", IFACE, "con-name", AP_NAME, "autoconnect", "no",
