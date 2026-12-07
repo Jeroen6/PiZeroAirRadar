@@ -183,8 +183,8 @@ ok "Display block written"
 # --- Tools ---------------------------------------------------------------------
 info "Installing test tools"
 install -m 755 "$REPO_DIR/tools/airradar-check" /usr/local/bin/airradar-check
-install -m 755 "$REPO_DIR/tools/airradar-testpattern" /usr/local/bin/airradar-testpattern
-install -m 755 "$REPO_DIR/tools/airradar-touchtest" /usr/local/bin/airradar-touchtest
+install -m 755 "$REPO_DIR/tools/airradar-testpattern.py" /usr/local/bin/airradar-testpattern
+install -m 755 "$REPO_DIR/tools/airradar-touchtest.py" /usr/local/bin/airradar-touchtest
 ok "airradar-check, airradar-testpattern, airradar-touchtest"
 
 echo
