@@ -56,7 +56,7 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
 - **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi setup, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
-- Blue trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
+- Gray trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
 - API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second; adsb.lol sets its limit by load). The count is on the settings page and in the log every minute.
 - No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
