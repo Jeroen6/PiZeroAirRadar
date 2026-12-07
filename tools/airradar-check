@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Milestone 1 checks: framebuffer, panel init service and touch device.
+pass=0; fail=0
+check() { if eval "$2" >/dev/null 2>&1; then printf '\033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); else printf '\033[31mFAIL\033[0m %s\n' "$1"; [ -n "${3:-}" ] && printf '     hint: %s\n' "$3"; fail=$((fail+1)); fi; }
+
+check "Framebuffer /dev/fb0 exists" "[ -e /dev/fb0 ]" "Display block missing from config.txt, or vc4 KMS still enabled."
+check "Framebuffer is 480x480" "grep -qx '480,480' /sys/class/graphics/fb0/virtual_size" "Got: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null)"
+check "Panel init service finished" "systemctl is-active -q hyperpixel2r-init.service" "See: journalctl -b -u hyperpixel2r-init.service"
+check "Touch controller (ft5x06) detected" "grep -q 'ft5x06' /proc/bus/input/devices" "Check i2c-gpio overlay; dtparam=i2c_arm / spi must be off."
+check "No vc4 KMS overlay active" "! grep -Eq '^dtoverlay=vc4-(f)?kms-v3d' /boot/firmware/config.txt /boot/config.txt"
+
+echo
+echo "Framebuffer: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null || echo none), $(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null || echo ?) bpp"
+echo "$pass passed, $fail failed."
+[ "$fail" -eq 0 ] && echo "Next: sudo airradar-testpattern, then sudo airradar-touchtest" || echo "Black screen? Power-cycle the Pi (unplug 10 s) and run this again."
+exit "$fail"

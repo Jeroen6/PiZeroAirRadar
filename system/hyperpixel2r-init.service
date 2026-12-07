@@ -1,0 +1,13 @@
+# Installed by PiZeroAirRadar install.sh
+[Unit]
+Description=HyperPixel 2.1 Round panel initialisation (PiZeroAirRadar)
+DefaultDependencies=no
+After=basic.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/hyperpixel2r-init
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

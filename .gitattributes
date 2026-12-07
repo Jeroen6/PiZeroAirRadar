@@ -1,0 +1,2 @@
+# Everything here runs on the Pi: keep LF line endings even on a Windows checkout.
+* text=auto eol=lf
