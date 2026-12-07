@@ -60,7 +60,11 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 
 ### Settings page
 
-Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the location, paste coordinates copied from a map, like `52.3676, 4.9041`.
+Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
+
+- paste coordinates copied from a map, like `52.3676, 4.9041`
+- search an airport by name, town or code (`EHAM`, `AMS`, `Teuge`) and pick it: about 19,000 airports and airfields from [OurAirports](https://ourairports.com/data/), stored on the Pi
+- press **Use my location**. Browsers only share precise location with `https` pages, and this page is plain `http`, so on a phone it asks [get.geojs.io](https://www.geojs.io/) for the approximate location of your internet connection instead (town level, can be several km off; check it with the map link). In desktop mode (`localhost`) the browser's own location is used.
 
 The page has no password: anyone on your home network can change the settings. It refuses form posts made by other web sites. Set `web_port` to `0` to turn it off.
 
@@ -121,6 +125,8 @@ airradar/          the app (python -m airradar)
   touch.py         taps from the ft5x06 touch controller (evdev)
   web.py           settings page (standard library http.server)
   config.py        defaults, checks, loading and saving config.json
+  airports.py      airport search for the settings page
+  data/airports.tsv  airports from OurAirports (rebuild: tools/make-airports.py)
 system/            systemd units
 tools/             milestone 1 display and touch checks
 samples/           a saved adsb.fi response around Schiphol for --replay
@@ -143,3 +149,4 @@ Pimoroni's kernel (KMS) driver for the Round has no touch support. With the lega
 - Pimoroni hyperpixel2r: overlay and panel init (fetched at install time, not included here)
 - adsb.fi open data API (credit required by its terms; shown on screen)
 - adsb.lol API (fallback; data under ODbL)
+- OurAirports airport data (public domain)

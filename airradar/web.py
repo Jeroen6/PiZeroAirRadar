@@ -13,6 +13,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from . import airports
+
 from . import __version__
 from .config import MAX_PRESETS, normalize, save_config
 
@@ -107,6 +109,11 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0}
 button{width:100%;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#03140a;
 font:600 17px system-ui,sans-serif;cursor:pointer}
 details summary{cursor:pointer;color:var(--dim)}
+button.second{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:600;margin-top:10px;padding:10px}
+.results{list-style:none;margin:6px 0 0;padding:0}
+.results li{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:4px 0;cursor:pointer}
+.results li:hover,.results li:focus{border-color:var(--accent);outline:none}
+.results small{color:var(--dim)}
 a{color:#7fc4ff}
 footer{color:var(--dim);font-size:13px;text-align:center;margin-top:18px}
 """
@@ -115,6 +122,46 @@ JS = """
 async function tick(){try{const r=await fetch('/status.json',{cache:'no-store'});const s=await r.json();
 for(const k in s){const el=document.getElementById('st-'+k);if(el)el.textContent=s[k];}}catch(e){}}
 setInterval(tick,2000);
+function $(id){return document.getElementById(id);}
+function setLoc(lat,lon,note){
+ lat=Number(lat);lon=Number(lon);
+ $('location').value=lat.toFixed(5)+', '+lon.toFixed(5);
+ $('maplink').href='https://www.openstreetmap.org/?mlat='+lat.toFixed(5)+'&mlon='+lon.toFixed(5)+'#map=12/'+lat.toFixed(4)+'/'+lon.toFixed(4);
+ $('locmsg').textContent=note+' Press Save to use it.';}
+async function ipLocate(){
+ /* Browsers only give precise location to https pages, and this page is plain http.
+    Fall back to the approximate location of the internet connection (city level). */
+ $('locmsg').textContent='Asking get.geojs.io for an approximate location...';
+ try{const r=await fetch('https://get.geojs.io/v1/ip/geo.json');const g=await r.json();
+  if(!g.latitude)throw 0;
+  setLoc(g.latitude,g.longitude,'Approximate location of your internet connection'+(g.city?' ('+g.city+')':'')+
+   ', can be several km off: check it on the map.');}
+ catch(e){$('locmsg').textContent='Could not find your location. Paste coordinates from a map instead.';}}
+function locate(){
+ if(window.isSecureContext&&navigator.geolocation){
+  $('locmsg').textContent='Asking this device for its location...';
+  navigator.geolocation.getCurrentPosition(
+   p=>setLoc(p.coords.latitude,p.coords.longitude,'Location of this device (within '+Math.round(p.coords.accuracy)+' m).'),
+   ()=>ipLocate(),{enableHighAccuracy:true,timeout:15000});
+ }else ipLocate();}
+let apTimer=null;
+function findAirport(){
+ clearTimeout(apTimer);
+ apTimer=setTimeout(async()=>{
+  const q=$('apq').value.trim(),ul=$('aplist');
+  if(q.length<2){ul.innerHTML='';return;}
+  try{const r=await fetch('/airports?q='+encodeURIComponent(q));const list=await r.json();
+   ul.innerHTML='';
+   if(!list.length){ul.innerHTML='<li><small>No airport found</small></li>';return;}
+   for(const a of list){
+    const li=document.createElement('li');li.tabIndex=0;
+    const code=a.code+(a.iata?' / '+a.iata:'');
+    li.append(a.name+' ');const sm=document.createElement('small');
+    sm.textContent=code+' \u00b7 '+[a.city,a.country].filter(Boolean).join(', ');li.append(sm);
+    const pick=()=>{setLoc(a.lat,a.lon,a.name+' ('+code+').');ul.innerHTML='';$('apq').value='';};
+    li.onclick=pick;li.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();pick();}};
+    ul.append(li);}
+  }catch(e){}},250);}
 """
 
 
@@ -178,9 +225,15 @@ def render_page(cfg, status, errors=None, raw=None, saved=False):
 <section><h2>Home location</h2>
 <label for="location">Latitude, longitude</label>
 <input type="text" id="location" name="location" value="{location}" inputmode="decimal" autocomplete="off">
-<div class="hint">The centre of the radar. Tip: right-click your home in Google Maps and click the coordinates
-to copy them, then paste here. <a href="{e(osm)}" target="_blank" rel="noopener">Show current location on a map</a></div>
+<div class="hint">The centre of the radar. Paste coordinates copied from a map (in Google Maps: right-click
+your home, click the numbers), pick an airport, or use your location. Then press Save.
+<a id="maplink" href="{e(osm)}" target="_blank" rel="noopener">Show on a map</a></div>
 {err("location")}
+<div id="locmsg" class="hint" role="status"></div>
+<button type="button" class="second" onclick="locate()">Use my location</button>
+<label for="apq">Or find an airport</label>
+<input type="text" id="apq" placeholder="Name, town, or code like EHAM / AMS" autocomplete="off" oninput="findAirport()">
+<ul id="aplist" class="results"></ul>
 </section>
 <section><h2>Range</h2>
 <label for="range_presets_km">Ranges a tap cycles through (km)</label>
@@ -217,7 +270,8 @@ to copy them, then paste here. <a href="{e(osm)}" target="_blank" rel="noopener"
 </details></section>
 <button type="submit">Save</button>
 </form>
-<footer>PiZeroAirRadar {e(__version__)} &middot; data from adsb.fi / adsb.lol</footer>
+<footer>PiZeroAirRadar {e(__version__)} &middot; aircraft data from adsb.fi / adsb.lol &middot;
+airports from <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a></footer>
 </main><script>{JS}</script></body></html>"""
 
 
@@ -265,6 +319,9 @@ class WebServer:
                     self._send(200, render_page(server.current(), server.get_status(), saved=saved))
                 elif url.path == "/status.json":
                     self._send(200, json.dumps(server.get_status()), "application/json")
+                elif url.path == "/airports":
+                    q = parse_qs(url.query or "").get("q", [""])[0][:60]
+                    self._send(200, json.dumps(airports.search(q)), "application/json")
                 elif url.path == "/config.json":
                     self._send(200, json.dumps(server.current(), indent=2), "application/json")
                 else:

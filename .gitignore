@@ -3,3 +3,4 @@ __pycache__/
 # Local settings and recordings
 /config.json
 *.jsonl
+/build/
