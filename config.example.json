@@ -20,5 +20,6 @@
   "touch_invert_x": false,
   "touch_invert_y": false,
   "rotation": 0,
+  "wifi_setup": true,
   "web_port": 80
 }

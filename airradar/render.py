@@ -350,6 +350,25 @@ class Renderer:
         s.set_colorkey(C["outside"])
         return s
 
+    # --- Wi-Fi setup screen ---------------------------------------------------
+    def draw_screen(self, lines):
+        """Full-screen text page (Wi-Fi setup); returns the dirty rects."""
+        colors = {"title": C["north"], "strong": C["tag"], "text": C["panel_text"],
+                  "warn": C["warn"], "dim": C["dim"]}
+        f = self.frame
+        f.fill(C["outside"])
+        pygame.draw.circle(f, C["face"], (CX, CY), R_FACE)
+        pygame.draw.circle(f, C["ring_dim"], (CX, CY), R_RING, 1)
+        surfs = [self.text.render(t, size, colors.get(kind, C["panel_text"])) for t, size, kind in lines]
+        gap = 8
+        y = CY - (sum(s.get_height() for s in surfs) + gap * (len(surfs) - 1)) // 2
+        for s in surfs:
+            f.blit(s, s.get_rect(midtop=(CX, y)))
+            y += s.get_height() + gap
+        self.full = True       # the radar redraws everything when it comes back
+        self.selected = None
+        return [SCREEN.copy()]
+
     # --- touch --------------------------------------------------------------
     def hit(self, x, y):
         """Return the hex of the aircraft at (x, y), or None."""

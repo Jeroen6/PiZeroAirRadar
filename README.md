@@ -59,6 +59,16 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 - API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second; adsb.lol sets its limit by load). The count is on the settings page and in the log every minute.
 - No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
 
+### Wi-Fi setup
+
+If the radar has no network 90 seconds after it starts (new place, new router, changed password), it opens its own Wi-Fi network, **AirRadar-setup**. The round screen shows its password (8 digits, new each time) and the steps:
+
+1. On your phone, join **AirRadar-setup** with that password.
+2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
+3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
+
+To change networks on purpose, **hold a finger on the screen for 5 seconds**, or use **Wi-Fi settings, Start Wi-Fi setup** on the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
+
 ### Settings page
 
 Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
@@ -83,6 +93,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `details_seconds` | 10 | How long the details panel stays |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
 | `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
+| `wifi_setup` | true | Open the AirRadar-setup network when offline after boot or on a 5 s long-press |
 | `web_port` | 80 | Settings page port; 0 turns the page off |
 
 Useful commands on the Pi:
@@ -124,7 +135,8 @@ airradar/          the app (python -m airradar)
   render.py        pygame drawing: cached background, dirty rectangles, tags, details panel
   display.py       output: /dev/fb0, desktop window, headless
   touch.py         taps from the ft5x06 touch controller (evdev)
-  web.py           settings page (standard library http.server)
+  web.py           settings page and Wi-Fi setup page (standard library http.server)
+  wifi.py          Wi-Fi setup network through NetworkManager (nmcli)
   config.py        defaults, checks, loading and saving config.json
   airports.py      airport search for the settings page
   data/airports.tsv  airports from OurAirports (rebuild: tools/make-airports.py)

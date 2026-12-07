@@ -15,6 +15,7 @@ BTN_TOUCH = 0x14A
 EVENT = struct.Struct("llHHi")  # struct input_event with native long time fields
 TAP_MAX_MOVE = 40               # px: further than this is a swipe, not a tap
 RETRY_S = 10.0
+LONG_PRESS_S = 5.0              # hold this long: Wi-Fi setup
 
 
 def find_touch_device(name="ft5x06"):
@@ -41,6 +42,8 @@ class Touch:
         self.x = self.y = None
         self.down = False
         self.start = None
+        self.t_down = 0.0
+        self.long_fired = False
         self._open()
 
     def _open(self):
@@ -91,10 +94,17 @@ class Touch:
                 self.down = bool(value)
                 if not value and self.start and self.x is not None:
                     sx, sy = self.start
-                    if abs(self.x - sx) + abs(self.y - sy) <= TAP_MAX_MOVE:
+                    if not self.long_fired and abs(self.x - sx) + abs(self.y - sy) <= TAP_MAX_MOVE:
                         taps.append(("tap",) + self._map(sx, sy))
                     self.start = None
             elif etype == EV_SYN and self.down and self.start is None and self.x is not None:
                 self.start = (self.x, self.y)
+                self.t_down = time.monotonic()
+                self.long_fired = False
         self.buf = self.buf[n * EVENT.size:]
+        if (self.down and self.start and not self.long_fired
+                and time.monotonic() - self.t_down >= LONG_PRESS_S
+                and abs(self.x - self.start[0]) + abs(self.y - self.start[1]) <= TAP_MAX_MOVE):
+            self.long_fired = True
+            taps.append(("longpress",))
         return taps

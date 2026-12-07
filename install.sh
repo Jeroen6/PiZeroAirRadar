@@ -228,6 +228,19 @@ EOF2
         ok "Kept existing $ETC_DIR/config.json"
     fi
 
+    # Wi-Fi setup network: NetworkManager's hotspot answers every DNS name with
+    # the Pi's own address, so phones open the setup page by themselves.
+    if command -v nmcli >/dev/null 2>&1; then
+        for pkg in dnsmasq-base iw; do
+            dpkg -s "$pkg" >/dev/null 2>&1 || apt-get install -y -qq "$pkg"
+        done
+        mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+        echo "address=/#/10.42.0.1" > /etc/NetworkManager/dnsmasq-shared.d/airradar-captive.conf
+        ok "Wi-Fi setup network ready (starts when there is no Wi-Fi, or on a 5 s long-press)"
+    else
+        warn "NetworkManager (nmcli) not found: the Wi-Fi setup network is not available."
+    fi
+
     install -m 644 "$REPO_DIR/system/airradar.service" /etc/systemd/system/airradar.service
     systemctl daemon-reload
     systemctl enable -q airradar.service

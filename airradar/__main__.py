@@ -110,9 +110,10 @@ def make_feed(args, cfg, home, range_km):
     return LiveFeed(home, range_km, cfg, record_path=args.record)
 
 
-def start_web(args, cfg, config_path, get_status):
+def start_web(args, cfg, config_path, get_status, force_port=None):
     windowed = args.desktop or sys.platform in ("win32", "darwin")
     port = args.web_port if args.web_port is not None else (8080 if windowed or args.headless else cfg["web_port"])
+    port = force_port or port
     if not port or args.benchmark:
         return None
     from .web import WebServer
@@ -181,6 +182,19 @@ def main(argv=None):
         return status
     web = start_web(args, cfg, config_path, get_status)
 
+    wifi = None
+    on_pi = not (args.headless or args.desktop or sys.platform in ("win32", "darwin"))
+    if on_pi and cfg["wifi_setup"] and not args.benchmark:
+        from . import wifi as wifi_mod
+        if wifi_mod.available():
+            wifi = wifi_mod.WifiManager()
+            wifi.start()
+        else:
+            log.info("nmcli not found: Wi-Fi setup is off")
+    if web:
+        web.wifi = wifi
+    screen_version = None
+
     running = [True]
 
     def stop(*_):
@@ -232,7 +246,35 @@ def main(argv=None):
                 log.info("New settings: home %.4f, %.4f; range %g km; presets %s; source %s; rotation %d",
                          cfg["latitude"], cfg["longitude"], range_km, presets, cfg["source"], cfg["rotation"])
 
+            # Wi-Fi setup takes over the screen until it is done.
+            lines = wifi.screen() if wifi else None
+            if lines:
+                if web is None:
+                    web = start_web(args, cfg, config_path, get_status, force_port=80)
+                    if web:
+                        web.wifi = wifi
+                for ev in display.poll():
+                    if ev[0] == "tap":
+                        wifi.cancel()
+                    elif ev[0] == "quit":
+                        running[0] = False
+                dirty = []
+                if wifi.version != screen_version:
+                    screen_version = wifi.version
+                    dirty = renderer.draw_screen(lines)
+                surface, dirty = rotator.frame(renderer.frame, dirty)
+                display.present(surface, dirty)
+                time.sleep(0.1)
+                next_frame = time.monotonic()
+                continue
+            screen_version = None
+
             for ev in display.poll():
+                if ev[0] == "longpress":
+                    if wifi:
+                        log.info("Long press: starting Wi-Fi setup")
+                        wifi.start_setup()
+                    continue
                 if ev[0] == "tap":
                     ev = ("tap",) + rotator.tap(ev[1], ev[2])
                 if ev[0] == "quit":

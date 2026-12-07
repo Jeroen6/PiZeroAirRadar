@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import airports
+from . import wifi as wifi_mod
 
 from . import __version__
 from .config import MAX_PRESETS, normalize, save_config
@@ -220,7 +221,8 @@ def render_page(cfg, status, errors=None, raw=None, saved=False):
 <h1>Air <span>Radar</span></h1>
 <p class="sub">Settings for this radar. Changes apply as soon as you save and survive a reboot.</p>
 {banner}
-<section><h2>Now</h2><dl class="stats">{stats}</dl></section>
+<section><h2>Now</h2><dl class="stats">{stats}</dl>
+<p class="hint"><a href="/wifi">Wi-Fi settings</a></p></section>
 <form method="post" action="/">
 <section><h2>Home location</h2>
 <label for="location">Latitude, longitude</label>
@@ -275,6 +277,66 @@ airports from <a href="https://ourairports.com/data/" target="_blank" rel="noope
 </main><script>{JS}</script></body></html>"""
 
 
+def page_shell(title, body):
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)}</title><style>{CSS}</style></head>
+<body><main>
+<h1>Air <span>Radar</span></h1>
+{body}
+</main></body></html>"""
+
+
+def render_wifi(wifi, current, errors=None, done=None):
+    """Wi-Fi page: in setup mode a network picker, otherwise the current network."""
+    e = html.escape
+    errors = errors or {}
+    if done:
+        return page_shell("Wi-Fi", f'<div class="banner ok">{e(done)}</div>'
+                          '<p class="sub">You can close this page. Your phone goes back to your own Wi-Fi '
+                          "by itself; the settings page is then at <a href=\"http://airradar.local/\">"
+                          "http://airradar.local/</a>.</p>")
+    if wifi is None:
+        return page_shell("Wi-Fi", '<p class="sub">Wi-Fi setup is only available on the Pi.</p>'
+                          '<p><a href="/">Back to settings</a></p>')
+    st = wifi.status()
+    if st["mode"] != "setup":
+        ssid, signal = current
+        now = f"Connected to <b>{e(ssid)}</b> ({e(signal)}% signal)." if ssid else "Not connected to Wi-Fi."
+        return page_shell("Wi-Fi", f"""<p class="sub">{now}</p>
+<section><h2>Change Wi-Fi</h2>
+<p class="hint">The radar leaves this network and opens its own Wi-Fi, <b>{e(wifi_mod.AP_SSID)}</b>.
+The password and the next steps appear on the round screen. Tap the screen to cancel.
+The same happens when you hold a finger on the screen for 5 seconds.</p>
+<form method="post" action="/wifi/setup"><button type="submit">Start Wi-Fi setup</button></form>
+</section><p><a href="/">Back to settings</a></p>""")
+    nets = st["networks"]
+    items = "".join(
+        f'<label class="check"><input type="radio" name="net" value="{e(n["ssid"])}"'
+        f'{" checked" if i == 0 else ""}> {e(n["ssid"])} <small class="hint">{n["signal"]}%'
+        f'{"" if n["secure"] else " &middot; open"}</small></label>'
+        for i, n in enumerate(nets[:20]))
+    if not items:
+        items = '<p class="hint">No networks found. Type the name below.</p>'
+    msg = f'<div class="banner bad">{e(st["message"])}</div>' if st["message"] else ""
+    err = "".join(f'<div class="err">{e(v)}</div>' for v in errors.values())
+    return page_shell("Wi-Fi setup", f"""<p class="sub">Choose the Wi-Fi the radar should use.</p>{msg}
+<form method="post" action="/wifi">
+<section><h2>Networks</h2>{items}
+<label for="ssid_manual">Or type a network name</label>
+<input type="text" id="ssid_manual" name="ssid_manual" maxlength="32" autocomplete="off">
+<label class="check"><input type="checkbox" name="hidden"> This network is hidden</label>
+</section>
+<section><h2>Password</h2>
+<input type="password" id="password" name="password" maxlength="63" autocomplete="off">
+<label class="check"><input type="checkbox" onclick="password.type=this.checked?'text':'password'"> Show password</label>
+<div class="hint">Leave empty for an open network.</div>{err}
+</section>
+<button type="submit">Join</button>
+</form>""")
+
+
 class WebServer:
     """Runs in a daemon thread. get_status() -> dict for the page; the main
     loop calls take_pending() each frame to receive saved settings."""
@@ -285,6 +347,7 @@ class WebServer:
         self.config_path = config_path
         self.cfg = dict(cfg)
         self.get_status = get_status
+        self.wifi = None           # WifiManager on the Pi
         self._lock = threading.Lock()
         self._pending = None
         self.httpd = None
@@ -312,9 +375,22 @@ class WebServer:
                 if self.command != "HEAD":
                     self.wfile.write(data)
 
+            def _setup_mode(self):
+                return server.wifi is not None and server.wifi.mode == "setup"
+
+            def _current_wifi(self):
+                return wifi_mod.current_wifi() if server.wifi is not None else (None, None)
+
             def do_GET(self):
                 url = urlsplit(self.path)
-                if url.path == "/":
+                if self._setup_mode():
+                    # Captive portal: every page a phone asks for leads to the Wi-Fi page.
+                    host = self.headers.get("Host", "").split(":")[0]
+                    if url.path != "/wifi" or host != wifi_mod.AP_IP:
+                        return self._send(302, "", headers=[("Location", f"http://{wifi_mod.AP_IP}/wifi")])
+                if url.path == "/wifi":
+                    self._send(200, render_wifi(server.wifi, self._current_wifi()))
+                elif url.path == "/":
                     saved = "saved=1" in (url.query or "")
                     self._send(200, render_page(server.current(), server.get_status(), saved=saved))
                 elif url.path == "/status.json":
@@ -330,7 +406,8 @@ class WebServer:
             do_HEAD = do_GET
 
             def do_POST(self):
-                if urlsplit(self.path).path != "/":
+                path = urlsplit(self.path).path
+                if path not in ("/", "/wifi", "/wifi/setup"):
                     return self._send(404, "Not found", "text/plain")
                 # Refuse posts made by other web sites in the visitor's browser.
                 origin = self.headers.get("Origin")
@@ -343,6 +420,14 @@ class WebServer:
                 if not 0 <= length <= MAX_BODY:
                     return self._send(413, "Too large", "text/plain")
                 form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+                if path == "/wifi/setup":
+                    if server.wifi is None:
+                        return self._send(404, "Not found", "text/plain")
+                    server.wifi.start_setup()
+                    return self._send(200, render_wifi(None, (None, None), done=(
+                        f"Starting the setup network {wifi_mod.AP_SSID}. Follow the steps on the round screen.")))
+                if path == "/wifi":
+                    return self._post_wifi(form)
                 cfg, errors, raw = form_to_config(form, server.current())
                 if errors:
                     return self._send(400, render_page(server.current(), server.get_status(), errors, raw))
@@ -353,6 +438,25 @@ class WebServer:
                     errors = {"location": f"could not write {server.config_path}: {e}"}
                     return self._send(500, render_page(server.current(), server.get_status(), errors, raw))
                 self._send(303, "", headers=[("Location", "/?saved=1")])
+
+            def _post_wifi(self, form):
+                if not self._setup_mode():
+                    return self._send(409, render_wifi(server.wifi, self._current_wifi()))
+                def one(name):
+                    return form.get(name, [""])[0]
+                ssid = one("ssid_manual").strip() or one("net")
+                password = one("password")
+                errors = {}
+                if not 1 <= len(ssid.encode("utf-8")) <= 32:
+                    errors["ssid"] = "Pick a network or type its name."
+                if not wifi_mod.valid_password(password):
+                    errors["password"] = "A Wi-Fi password has 8 to 63 characters."
+                if errors:
+                    return self._send(400, render_wifi(server.wifi, (None, None), errors))
+                server.wifi.join(ssid, password, hidden=one("hidden") == "on")
+                self._send(200, render_wifi(server.wifi, (None, None), done=(
+                    f"Joining {ssid}. The round screen shows how it goes; if it fails, "
+                    f"the setup network {wifi_mod.AP_SSID} comes back within a minute.")))
 
         self.httpd = ThreadingHTTPServer((self.bind, self.port), Handler)
         self.httpd.daemon_threads = True
