@@ -240,7 +240,10 @@ class WifiManager(threading.Thread):
             "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", self.password,
             # WPA2 only: the Zero W's Wi-Fi chip has trouble with WPA3/PMF in AP mode.
             "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp", "wifi-sec.group", "ccmp",
-            "wifi-sec.pmf", "disable")
+            "wifi-sec.pmf", "disable",
+            # No WPS: with it Windows asks for an 8-digit router PIN instead of the
+            # password. Needs NetworkManager 1.32+ (Bookworm has 1.42).
+            "wifi-sec.wps-method", "disabled")
         if ok:
             ok, out = nmcli("con", "up", AP_NAME, timeout=45)
         if ok:
