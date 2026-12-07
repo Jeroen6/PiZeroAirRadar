@@ -24,6 +24,7 @@ import tempfile
 import time
 
 SRC = "/opt/pizeroairradar/src"
+INSTALLED_VERSION = "/opt/pizeroairradar/app/airradar/VERSION"   # git describe, written by install.sh
 ETC = "/etc/pizeroairradar"
 CONFIG = f"{ETC}/config.json"
 KEY = f"{ETC}/deploy_key"
@@ -103,33 +104,75 @@ def version_key(tag):
     return tuple(int(n) for n in tag[1:].split("."))
 
 
-def remote_target(channel):
-    """(name, commit) of the newest version on the channel. Only lists the
-    remote's tags and branches (a few kilobytes): nothing is downloaded."""
+def remote_tags():
+    """{tag: commit} of the release tags on GitHub. Only lists refs (a few
+    kilobytes): nothing is downloaded."""
+    refs = {}
     try:
-        if channel == "alpha":
-            out = git("ls-remote", "origin", "refs/heads/main", timeout=60)
-            if not out:
-                raise Fail("The repository has no main branch")
-            rev = out.split()[0]
-            return "main " + rev[:7], rev
-        refs = {}
-        for line in git("ls-remote", "--tags", "origin", timeout=60).splitlines():
-            sha, ref = line.split("\t")
-            name = ref[len("refs/tags/"):]
-            peeled = name.endswith("^{}")
-            name = name[:-3] if peeled else name
-            if TAG_RE.match(name) and (peeled or name not in refs):
-                refs[name] = sha   # an annotated tag's commit is the ^{} line
+        out = git("ls-remote", "--tags", "origin", timeout=60)
     except Fail as e:
         raise _git_error(e)
-    if not refs:
+    for line in out.splitlines():
+        sha, ref = line.split("\t")
+        name = ref[len("refs/tags/"):]
+        peeled = name.endswith("^{}")
+        name = name[:-3] if peeled else name
+        if TAG_RE.match(name) and (peeled or name not in refs):
+            refs[name] = sha   # an annotated tag's commit is the ^{} line
+    return refs
+
+
+def local_tags():
+    out = git("for-each-ref", "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags", check=False)
+    tags = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if parts and TAG_RE.match(parts[0]):
+            tags[parts[0]] = parts[-1]   # the commit, also for annotated tags
+    return tags
+
+
+def installed_tag(head):
+    """The release tag of the installed version: from the version install.sh
+    wrote (it survives the tag being deleted here), else from the local tags."""
+    try:
+        with open(INSTALLED_VERSION, encoding="utf-8") as f:
+            v = f.read().strip()
+        if TAG_RE.match(v):
+            return v
+    except OSError:
+        pass
+    return next((t for t, c in local_tags().items() if c == head), None)
+
+
+def sync_tags(remote):
+    """Forget release tags that were deleted or moved on GitHub, so a withdrawn
+    version is not taken for the current one."""
+    for name, sha in local_tags().items():
+        if remote.get(name) != sha:
+            say(f"Tag {name} " + ("was deleted on GitHub" if name not in remote else "was moved on GitHub"))
+            git("tag", "-d", name, check=False)
+
+
+def remote_target(channel, tags):
+    """(name, commit) of the newest version on the channel."""
+    if channel == "alpha":
+        try:
+            out = git("ls-remote", "origin", "refs/heads/main", timeout=60)
+        except Fail as e:
+            raise _git_error(e)
+        if not out:
+            raise Fail("The repository has no main branch")
+        rev = out.split()[0]
+        return "main " + rev[:7], rev
+    if not tags:
         raise Fail("No release yet (tags like v0.3.0). Use --alpha to follow the newest commit on main.")
-    name = max(refs, key=version_key)
-    return name, refs[name]
+    name = max(tags, key=version_key)
+    return name, tags[name]
 
 
-def is_newer(channel, name, rev):
+def is_newer(channel, name, rev, head_tag, tags):
+    """head_tag: the release tag the installed commit had before sync_tags."""
     head = git("rev-parse", "HEAD")
     if rev == head:
         return False
@@ -140,6 +183,8 @@ def is_newer(channel, name, rev):
             return True    # a commit we have never downloaded
         return subprocess.run(["git", "-C", SRC, "-c", f"safe.directory={SRC}", "merge-base", "--is-ancestor",
                                rev, "HEAD"]).returncode != 0
+    if head_tag and tags.get(head_tag) != head:
+        return True        # the installed release was withdrawn or moved: go to the newest one
     current = git("describe", "--tags", "--abbrev=0", "--match", "v*", check=False)
     return not TAG_RE.match(current or "") or version_key(name) > version_key(current)
 
@@ -269,9 +314,16 @@ def main():
             return 0
 
         say("Asking " + git("remote", "get-url", "origin"))
-        name, rev = remote_target(channel)
+        head = git("rev-parse", "HEAD")
+        head_tag = installed_tag(head)
+        tags = remote_tags()
+        sync_tags(tags)
+        name, rev = remote_target(channel, tags)
         current = describe()
-        newer = is_newer(channel, name, rev)
+        newer = is_newer(channel, name, rev, head_tag, tags)
+        if head_tag and tags.get(head_tag) != head:
+            current = f"{head_tag} (withdrawn)"
+            say(f"The installed release {head_tag} is no longer on GitHub")
         if args.check:
             if args.json:
                 print(json.dumps({"current": current, "latest": name, "update": newer, "channel": channel}))

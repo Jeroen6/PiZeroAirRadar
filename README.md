@@ -60,7 +60,7 @@ Or on the settings page, under **Software**: Check for updates, then Install. Th
 
 A check only asks GitHub for its list of versions (a few kilobytes); nothing is downloaded unless there is a newer one. An update then downloads it, runs the new version for a few seconds without a screen, installs it with `install.sh --app-only` and checks that the radar keeps running for 30 s. If the test or the restart fails, the previous version is put back and the settings page shows why. Your settings in `/etc/pizeroairradar/config.json` are kept.
 
-**Releases** are git tags like `v0.3.0` on the GitHub repository. To publish one from the PC, after committing:
+**Releases** are git tags like `v0.3.0` on the GitHub repository. Deleting or moving a tag on GitHub withdraws that release: a radar running it goes to the newest remaining release at its next update. To publish one from the PC, after committing:
 
 ```bash
 git tag v0.3.0
