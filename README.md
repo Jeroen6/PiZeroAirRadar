@@ -77,6 +77,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `fps` | 10 | Frame rate target |
 | `details_seconds` | 10 | How long the details panel stays |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
+| `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
 | `web_port` | 80 | Settings page port; 0 turns the page off |
 
 Useful commands on the Pi:

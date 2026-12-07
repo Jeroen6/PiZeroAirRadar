@@ -30,6 +30,71 @@ def merge_bands(rects, height, gap=8):
     return bands
 
 
+def merge_rects(rects):
+    """Join overlapping rects when that does not add much area, so overlapping
+    regions (an item's old and new position) are processed once."""
+    out = []
+    for r in sorted(rects, key=lambda r: (r.top, r.left)):
+        for i, m in enumerate(out):
+            if m.colliderect(r):
+                u = m.union(r)
+                if u.width * u.height <= 1.25 * (m.width * m.height + r.width * r.height):
+                    out[i] = u
+                    break
+        else:
+            out.append(pygame.Rect(r))
+    return out
+
+
+class Rotator:
+    """Turns the picture clockwise by 0, 90, 180 or 270 degrees, for a display
+    mounted rotated in its case, and maps taps back the other way.
+
+    Only the dirty rectangles are rotated (exact 90-degree turns in SDL's C
+    code), so the cost scales with what changed, not with the whole screen.
+    """
+
+    def __init__(self, degrees, size=480):
+        self.degrees = int(degrees) % 360
+        self.n = size
+        self.out = pygame.Surface((size, size)) if self.degrees else None
+
+    def rect(self, r):
+        n, d = self.n, self.degrees
+        if d == 90:
+            return pygame.Rect(n - r.bottom, r.left, r.height, r.width)
+        if d == 180:
+            return pygame.Rect(n - r.right, n - r.bottom, r.width, r.height)
+        if d == 270:
+            return pygame.Rect(r.top, n - r.right, r.height, r.width)
+        return pygame.Rect(r)
+
+    def frame(self, frame, dirty):
+        """Return (surface, dirty rects) as they should appear on the panel."""
+        if not self.degrees:
+            return frame, dirty
+        out = []
+        for r in merge_rects(dirty):
+            r = r.clip(frame.get_rect())
+            if r.width <= 0 or r.height <= 0:
+                continue
+            t = self.rect(r)
+            self.out.blit(pygame.transform.rotate(frame.subsurface(r), -self.degrees), t)
+            out.append(t)
+        return self.out, out
+
+    def tap(self, x, y):
+        """Panel coordinates of a tap -> coordinates in the unrotated picture."""
+        n, d = self.n - 1, self.degrees
+        if d == 90:
+            return y, n - x
+        if d == 180:
+            return n - x, n - y
+        if d == 270:
+            return n - y, x
+        return x, y
+
+
 class FramebufferDisplay:
     """Copies changed row bands of the frame into the Linux framebuffer.
 

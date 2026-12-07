@@ -19,7 +19,7 @@ import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 from . import __version__  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      writable_config_path)
-from .display import merge_bands  # noqa: E402
+from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
 from .render import Renderer  # noqa: E402
 from .traffic import Home  # noqa: E402
@@ -151,7 +151,8 @@ def main(argv=None):
     presets = cfg["range_presets_km"]
     range_km = args.range_km or state.get("range_km") or cfg["range_km"]
     home = Home(cfg["latitude"], cfg["longitude"])
-    log.info("Home %.4f, %.4f; range %g km; presets %s", home.lat, home.lon, range_km, presets)
+    log.info("Home %.4f, %.4f; range %g km; presets %s; rotation %d",
+             home.lat, home.lon, range_km, presets, cfg["rotation"])
 
     if args.headless:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -159,6 +160,7 @@ def main(argv=None):
     renderer = Renderer(cfg)
     renderer.show_fps = args.show_fps or bool(args.benchmark)
     renderer.set_range(range_km, toast=False)
+    rotator = Rotator(cfg["rotation"])
     feed = make_feed(args, cfg, home, range_km)
     feed.start()
 
@@ -216,10 +218,13 @@ def main(argv=None):
                     touch.swap_xy, touch.invert_x, touch.invert_y = (
                         cfg["touch_swap_xy"], cfg["touch_invert_x"], cfg["touch_invert_y"])
                 frame_s = 1.0 / cfg["fps"]
-                log.info("New settings: home %.4f, %.4f; range %g km; presets %s; source %s",
-                         cfg["latitude"], cfg["longitude"], range_km, presets, cfg["source"])
+                rotator = Rotator(cfg["rotation"])
+                log.info("New settings: home %.4f, %.4f; range %g km; presets %s; source %s; rotation %d",
+                         cfg["latitude"], cfg["longitude"], range_km, presets, cfg["source"], cfg["rotation"])
 
             for ev in display.poll():
+                if ev[0] == "tap":
+                    ev = ("tap",) + rotator.tap(ev[1], ev[2])
                 if ev[0] == "quit":
                     running[0] = False
                 elif ev[0] == "fps":
@@ -248,7 +253,8 @@ def main(argv=None):
             shown = aircraft if age is not None and age < DROP_STALE_S else []
 
             dirty = renderer.draw(t0, shown, feed.status, cfg["poll_seconds"])
-            display.present(renderer.frame, dirty)
+            surface, dirty = rotator.frame(renderer.frame, dirty)
+            display.present(surface, dirty)
             t1 = time.monotonic()
             stats.add(t1 - t0, dirty)
             fps_stats.add(t1 - t0, dirty)

@@ -19,5 +19,6 @@
   "touch_swap_xy": false,
   "touch_invert_x": false,
   "touch_invert_y": false,
+  "rotation": 0,
   "web_port": 80
 }

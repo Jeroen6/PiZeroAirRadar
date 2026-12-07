@@ -66,6 +66,7 @@ def form_to_config(form, current):
     for key in ("range_km", "poll_seconds", "fps", "vector_seconds", "details_seconds"):
         raw[key] = one(key)
         data[key] = raw[key]
+    data["rotation"] = one("rotation", "0")
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
     for key in ("show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
@@ -148,6 +149,10 @@ def render_page(cfg, status, errors=None, raw=None, saved=False):
     range_opts = "".join(
         f'<option value="{fmt(p)}"{" selected" if p == cfg["range_km"] else ""}>{fmt(p)} km</option>'
         for p in cfg["range_presets_km"])
+    rotation_opts = "".join(
+        f'<option value="{d}"{" selected" if cfg["rotation"] == d else ""}>{label}</option>'
+        for d, label in ((0, "No rotation"), (90, "90\u00b0 clockwise"), (180, "180\u00b0 (upside down)"),
+                         (270, "270\u00b0 clockwise (90\u00b0 anticlockwise)")))
     osm = f"https://www.openstreetmap.org/?mlat={cfg['latitude']:.5f}&mlon={cfg['longitude']:.5f}#map=11/{cfg['latitude']:.4f}/{cfg['longitude']:.4f}"
 
     banner = ""
@@ -199,6 +204,10 @@ to copy them, then paste here. <a href="{e(osm)}" target="_blank" rel="noopener"
 {number("details_seconds", "Details panel", "How long a tapped aircraft's details stay.", "1", " (s)")}
 </div>
 {number("fps", "Frame rate", "10 is smooth and leaves the Pi Zero W room to spare.", "1", " (fps)")}
+<label for="rotation">Rotate display</label>
+<select id="rotation" name="rotation">{rotation_opts}</select>
+<div class="hint">Turns the picture clockwise so north is at the top of your case. Taps turn with it.</div>
+{err("rotation")}
 </section>
 <section><details><summary>Touch calibration</summary>
 <p class="hint">Only needed if taps land in the wrong place, for example when the display sits rotated in the case.</p>

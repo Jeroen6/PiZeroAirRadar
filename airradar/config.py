@@ -27,6 +27,9 @@ DEFAULTS = {
     "touch_swap_xy": False,
     "touch_invert_x": False,
     "touch_invert_y": False,
+    # Turn the picture clockwise for a display mounted rotated in its case:
+    # 0, 90, 180 or 270. Taps are turned with it.
+    "rotation": 0,
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
 }
@@ -126,6 +129,12 @@ def normalize(data):
         bad("source", "unknown data source")
     if cfg["fallback_source"] not in SOURCE_NAMES + ("",):
         bad("fallback_source", "unknown data source")
+    try:
+        cfg["rotation"] = int(float(cfg["rotation"]))
+        if cfg["rotation"] not in (0, 90, 180, 270):
+            raise ValueError
+    except (TypeError, ValueError):
+        bad("rotation", "must be 0, 90, 180 or 270")
     for key in ("show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors
