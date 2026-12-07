@@ -231,7 +231,7 @@ EOF2
     # Wi-Fi setup network: NetworkManager's hotspot answers every DNS name with
     # the Pi's own address, so phones open the setup page by themselves.
     if command -v nmcli >/dev/null 2>&1; then
-        for pkg in dnsmasq-base iw; do
+        for pkg in dnsmasq-base iw python3-qrcode; do
             dpkg -s "$pkg" >/dev/null 2>&1 || apt-get install -y -qq "$pkg"
         done
         mkdir -p /etc/NetworkManager/dnsmasq-shared.d

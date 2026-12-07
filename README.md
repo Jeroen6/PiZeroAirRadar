@@ -63,9 +63,9 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 
 ### Wi-Fi setup
 
-If the radar has no network 90 seconds after it starts (new place, new router, changed password), it opens its own Wi-Fi network, **AirRadar-setup**. The round screen shows its password (8 digits, new each time) and the steps:
+If the radar has no network 90 seconds after it starts (new place, new router, changed password), it opens its own Wi-Fi network, **AirRadar-setup**. The round screen shows a QR code, the network name, its password (8 digits, new each time) and the steps:
 
-1. On your phone, join **AirRadar-setup** with that password.
+1. Scan the QR code with your phone's camera to join, or join **AirRadar-setup** with that password by hand.
 2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
 3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
 

@@ -91,6 +91,22 @@ def connection_names():
     return set(split_terse(l)[0] for l in out.splitlines()) if ok else set()
 
 
+def wifi_qr(ssid, password):
+    """QR matrix (list of rows of bools) a phone camera reads as "join this
+    Wi-Fi", or None when python3-qrcode is not installed."""
+    try:
+        import qrcode
+    except ImportError:
+        return None
+
+    def esc(s):
+        return re.sub(r'([\\;,:"])', r"\\\1", s)
+    q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_L)
+    q.add_data(f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;")
+    q.make(fit=True)
+    return q.get_matrix()
+
+
 def valid_password(pw):
     return pw == "" or 8 <= len(pw) <= 63
 
@@ -128,17 +144,26 @@ class WifiManager(threading.Thread):
         self.request("cancel")
 
     def screen(self):
-        """Lines for the round screen, or None when the radar should show."""
+        """Lines for the round screen, or None when the radar should show.
+        A line ("<matrix>", size, "qr") is a QR code, size = pixels per module."""
         if self.mode == "setup":
-            lines = [("Wi-Fi setup", 34, "title"),
-                     ("1. On your phone, join Wi-Fi", 20, "text"),
-                     (AP_SSID, 28, "strong"),
-                     (f"password  {self.password}", 26, "strong"),
-                     ("2. The setup page opens, or go to", 20, "text"),
-                     (f"http://{AP_IP}", 24, "strong")]
+            qr = wifi_qr(AP_SSID, self.password)
+            if qr:
+                lines = [("Wi-Fi setup", 30, "title"),
+                         (qr, 6, "qr"),
+                         ("Scan to join, or join Wi-Fi", 18, "text"),
+                         (f"{AP_SSID}  \u00b7  {self.password}", 22, "strong"),
+                         (f"Setup page opens, or go to http://{AP_IP}", 17, "text")]
+            else:
+                lines = [("Wi-Fi setup", 34, "title"),
+                         ("1. On your phone, join Wi-Fi", 20, "text"),
+                         (AP_SSID, 28, "strong"),
+                         (f"password  {self.password}", 26, "strong"),
+                         ("2. The setup page opens, or go to", 20, "text"),
+                         (f"http://{AP_IP}", 24, "strong")]
             if self.message:
-                lines.append((self.message, 18, "warn"))
-            lines.append(("Tap the screen to cancel", 17, "dim"))
+                lines.append((self.message, 17, "warn"))
+            lines.append(("Tap the screen to cancel", 16, "dim"))
             return lines
         if self.mode == "joining":
             return [("Wi-Fi setup", 34, "title"), (self.message, 22, "text"),

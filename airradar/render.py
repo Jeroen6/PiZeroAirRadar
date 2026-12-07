@@ -505,7 +505,8 @@ class Renderer:
         f.fill(C["outside"])
         pygame.draw.circle(f, C["face"], (CX, CY), R_FACE)
         pygame.draw.circle(f, C["ring_dim"], (CX, CY), R_RING, 1)
-        surfs = [self.text.render(t, size, colors.get(kind, C["panel_text"])) for t, size, kind in lines]
+        surfs = [self._qr(t, size) if kind == "qr" else self.text.render(t, size, colors.get(kind, C["panel_text"]))
+                 for t, size, kind in lines]
         gap = 8
         y = CY - (sum(s.get_height() for s in surfs) + gap * (len(surfs) - 1)) // 2
         for s in surfs:
@@ -514,6 +515,24 @@ class Renderer:
         self.full = True       # the radar redraws everything when it comes back
         self.selected = None
         return [SCREEN.copy()]
+
+    @staticmethod
+    def _qr(matrix, px):
+        """QR code: dark modules on white, px pixels per module."""
+        n = len(matrix)
+        s = pygame.Surface((n * px, n * px))
+        s.fill((255, 255, 255))
+        for y, row in enumerate(matrix):
+            x = 0
+            while x < n:   # one rectangle per run of dark modules
+                if row[x]:
+                    start = x
+                    while x < n and row[x]:
+                        x += 1
+                    s.fill((0, 0, 0), (start * px, y * px, (x - start) * px, px))
+                else:
+                    x += 1
+        return s
 
     # --- touch --------------------------------------------------------------
     def hit(self, x, y):
