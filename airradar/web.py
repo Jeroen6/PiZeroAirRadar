@@ -11,7 +11,6 @@ import logging
 import re
 import socket
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -510,7 +509,6 @@ class WebServer:
         self._lock = threading.Lock()
         self._pending = None
         self.httpd = None
-        self.last_seen = -1e9      # monotonic time a settings page last asked for status
 
     def start(self):
         server = self
@@ -568,14 +566,12 @@ class WebServer:
                 if url.path == "/wifi":
                     self._send(200, render_wifi(server.wifi, self._current_wifi()))
                 elif url.path == "/":
-                    server.last_seen = time.monotonic()
                     saved = "saved=1" in (url.query or "")
                     self._send(200, render_page(server.current(), server.get_status(), saved=saved,
                                                 wifi=self._page_wifi()))
                 elif url.path.startswith("/fonts/") and url.path[7:] in FONTS:
                     self._send_file(os.path.join(FONT_DIR, FONTS[url.path[7:]]), "font/ttf")
                 elif url.path == "/status.json":
-                    server.last_seen = time.monotonic()
                     self._send(200, json.dumps(server.get_status()), "application/json")
                 elif url.path == "/airports":
                     q = parse_qs(url.query or "").get("q", [""])[0][:60]
@@ -660,10 +656,6 @@ class WebServer:
         host = "localhost" if self.bind.startswith("127.") else (local_ip() or "this device")
         port = "" if self.port == 80 else f":{self.port}"
         log.info("Settings page: http://%s%s/", host, port)
-
-    def page_open(self, now, within_s=8.0):
-        """True while a settings page is open somewhere (it polls status every 2 s)."""
-        return now - self.last_seen < within_s
 
     def current(self):
         with self._lock:

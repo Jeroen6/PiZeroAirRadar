@@ -17,6 +17,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
 from . import update  # noqa: E402
+from .web import local_ip  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
@@ -208,6 +209,7 @@ def main(argv=None):
         web.wifi = wifi
     auto_update = update.AutoUpdate() if on_pi and not args.benchmark else None
     screen_version = None
+    menu_edge = None
 
     running = [True]
 
@@ -360,6 +362,16 @@ def main(argv=None):
             age = feed.status.age(t0)
             shown = aircraft if age is not None and age < DROP_STALE_S else []
 
+            # While the quick settings menu is open, the bezel shows the version and
+            # the address of the settings page instead of the home position.
+            if renderer.menu is not None:
+                if menu_edge is None:
+                    ver = update.version()
+                    menu_edge = f"{'v' if ver[:1].isdigit() else ''}{ver}  \u00b7  {local_ip() or 'no network'}"
+                renderer.set_edge(menu_edge)
+            else:
+                menu_edge = None
+                renderer.set_edge(home_edge_text(cfg))
             dirty = renderer.draw(t0, shown, feed.status, cfg["poll_seconds"])
             surface, dirty = rotator.frame(renderer.frame, dirty)
             display.present(surface, dirty)
@@ -374,13 +386,6 @@ def main(argv=None):
                 fps_stats.reset(t1)
             if web and t1 >= next_status:
                 next_status = t1 + 1.0
-                # While someone has the settings page open, the bezel shows how to reach it.
-                if web.page_open(t1):
-                    from .web import local_ip
-                    ver = update.version()
-                    renderer.set_edge(f"{'v' if ver[:1].isdigit() else ''}{ver}  \u00b7  {local_ip() or 'no network'}")
-                else:
-                    renderer.set_edge(home_edge_text(cfg))
                 err = feed.status.error
                 if age is None or age > 120:
                     health = ("NO DATA", "fail") if age is not None or t1 - started > 60 else ("WAITING", "caution")
