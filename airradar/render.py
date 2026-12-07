@@ -18,6 +18,8 @@ R_RING = 212      # outer range ring = configured range
 R_COMPASS = 230   # N/E/S/W letters
 RIM_FACTOR = 1.5  # aircraft out to 1.5x range show as a dot on the rim
 TAG_LIMIT = R_FACE - 4
+R_EDGE = 229      # text curved along the bezel, between the ticks and the edge
+EDGE_AT = 225     # bearing of its middle: lower left, between S and W
 
 C = {
     "outside": (0, 0, 0),
@@ -190,6 +192,16 @@ class Menu:
         return None if self.rect.collidepoint(x, y) else "close"
 
 
+def home_edge_text(cfg):
+    """Airport code when one was picked on the settings page, else the coordinates."""
+    label = (cfg.get("home_label") or "").split()
+    if label:
+        return label[0]
+    lat, lon = cfg["latitude"], cfg["longitude"]
+    return (f"{abs(lat):.4f}\u00b0{'N' if lat >= 0 else 'S'}  "
+            f"{abs(lon):.4f}\u00b0{'E' if lon >= 0 else 'W'}")
+
+
 def polar(r, deg):
     a = math.radians(deg)
     return CX + r * math.sin(a), CY - r * math.cos(a)
@@ -202,6 +214,7 @@ class Renderer:
         self.frame = pygame.Surface((W, H))
         self.bg = None
         self.bg_cache = {}
+        self.edge = home_edge_text(cfg)   # text along the bezel
         self.range_km = None
         self.prev_rects = []
         self.full = True
@@ -233,6 +246,27 @@ class Renderer:
         if toast and now is not None:
             self.toast_until = now + 1.5
 
+    def set_edge(self, text):
+        """Change the bezel text (baked into the background, so only redrawn on change)."""
+        if text != self.edge:
+            self.edge = text
+            self.bg_cache.clear()
+            if self.range_km is not None:
+                self.set_range(self.range_km, toast=False)
+
+    def _edge_text(self, bg, text):
+        """Text along the bottom of the bezel, reading left to right, tops to the centre."""
+        glyphs = [self.text.render(ch, 15, C["label"], "sans") for ch in text]
+        total = sum(g.get_width() for g in glyphs)
+        deg = EDGE_AT + math.degrees(total / 2 / R_EDGE)   # bearing decreases left to right
+        for g in glyphs:
+            half = math.degrees(g.get_width() / 2 / R_EDGE)
+            deg -= half
+            if g.get_width() and not g.get_bounding_rect().size == (0, 0):
+                rg = pygame.transform.rotozoom(g, 180 - deg, 1)
+                bg.blit(rg, rg.get_rect(center=polar(R_EDGE, deg)))
+            deg -= half
+
     def _background(self, km):
         bg = pygame.Surface((W, H))
         bg.fill(C["outside"])
@@ -256,6 +290,8 @@ class Renderer:
             bg.blit(s, (CX + r - s.get_width() - 3, CY - s.get_height()))
         pygame.draw.line(bg, C["ring"], (CX - 4, CY), (CX + 4, CY))
         pygame.draw.line(bg, C["ring"], (CX, CY - 4), (CX, CY + 4))
+        if self.edge:
+            self._edge_text(bg, self.edge)
         return bg
 
     # --- per frame ----------------------------------------------------------

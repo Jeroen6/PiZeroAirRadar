@@ -75,6 +75,7 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 
 - **Tap an aircraft** (or its label) for details: registration, type, altitude, climb rate, speed, track, distance, bearing, squawk. Tap the panel or wait 10 s to close it.
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
+- **Bezel text** (lower left): the home airport code when you picked one on the settings page, else the home coordinates. While the settings page is open on a phone or PC, it shows the version and the radar's IP address instead. The settings page itself lists the IP and MAC address under Status.
 - **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi setup, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
 - Gray trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.

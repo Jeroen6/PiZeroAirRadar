@@ -11,6 +11,7 @@ import logging
 import re
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -40,6 +41,22 @@ def local_ip():
         return None
     finally:
         s.close()
+
+
+def mac_address():
+    """MAC of the interface with the default route (Linux), else of any interface."""
+    try:
+        with open("/proc/net/route") as f:
+            for line in f.readlines()[1:]:
+                parts = line.split()
+                if len(parts) > 2 and parts[1] == "00000000":
+                    with open(f"/sys/class/net/{parts[0]}/address") as a:
+                        return f"{a.read().strip()} ({parts[0]})"
+    except OSError:
+        pass
+    import uuid
+    n = uuid.getnode()
+    return ":".join(f"{(n >> s) & 0xff:02x}" for s in range(40, -1, -8))
 
 
 def parse_location(text):
@@ -300,6 +317,8 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
         f'{e(str(status.get(k, "")))}</dd>' for k, lbl in (
             ("source", "SOURCE"), ("data_age", "LAST UPD"), ("aircraft", "TFC IN RNG"),
             ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("uptime", "RUNNING")))
+    stats += (f'<dt>IP ADDR</dt><dd>{e(local_ip() or "none")}</dd>'
+              f'<dt>MAC ADDR</dt><dd>{e(mac_address())}</dd>')
 
     if wifi is None:
         wifi_html = '<p class="hint">Wi-Fi setup is only available on the radar itself.</p>'
@@ -470,6 +489,7 @@ class WebServer:
         self._lock = threading.Lock()
         self._pending = None
         self.httpd = None
+        self.last_seen = -1e9      # monotonic time a settings page last asked for status
 
     def start(self):
         server = self
@@ -527,12 +547,14 @@ class WebServer:
                 if url.path == "/wifi":
                     self._send(200, render_wifi(server.wifi, self._current_wifi()))
                 elif url.path == "/":
+                    server.last_seen = time.monotonic()
                     saved = "saved=1" in (url.query or "")
                     self._send(200, render_page(server.current(), server.get_status(), saved=saved,
                                                 wifi=self._page_wifi()))
                 elif url.path.startswith("/fonts/") and url.path[7:] in FONTS:
                     self._send_file(os.path.join(FONT_DIR, FONTS[url.path[7:]]), "font/ttf")
                 elif url.path == "/status.json":
+                    server.last_seen = time.monotonic()
                     self._send(200, json.dumps(server.get_status()), "application/json")
                 elif url.path == "/airports":
                     q = parse_qs(url.query or "").get("q", [""])[0][:60]
@@ -614,6 +636,10 @@ class WebServer:
         host = "localhost" if self.bind.startswith("127.") else (local_ip() or "this device")
         port = "" if self.port == 80 else f":{self.port}"
         log.info("Settings page: http://%s%s/", host, port)
+
+    def page_open(self, now, within_s=8.0):
+        """True while a settings page is open somewhere (it polls status every 2 s)."""
+        return now - self.last_seen < within_s
 
     def current(self):
         with self._lock:

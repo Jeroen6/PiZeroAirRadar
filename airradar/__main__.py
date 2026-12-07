@@ -21,7 +21,7 @@ from .config import (State, default_config_path, default_state_path, load_config
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import API, DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
-from .render import Menu, Renderer  # noqa: E402
+from .render import Menu, Renderer, home_edge_text  # noqa: E402
 from .traffic import Home, Trails  # noqa: E402
 
 log = logging.getLogger("airradar")
@@ -363,6 +363,13 @@ def main(argv=None):
                 fps_stats.reset(t1)
             if web and t1 >= next_status:
                 next_status = t1 + 1.0
+                # While someone has the settings page open, the bezel shows how to reach it.
+                if web.page_open(t1):
+                    from .web import local_ip
+                    ver = update.version()
+                    renderer.set_edge(f"{'v' if ver[:1].isdigit() else ''}{ver}  \u00b7  {local_ip() or 'no network'}")
+                else:
+                    renderer.set_edge(home_edge_text(cfg))
                 err = feed.status.error
                 if age is None or age > 120:
                     health = ("NO DATA", "fail") if age is not None or t1 - started > 60 else ("WAITING", "caution")
