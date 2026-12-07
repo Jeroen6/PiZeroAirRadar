@@ -21,6 +21,9 @@ DEFAULTS = {
     "show_ground": False,
     # Length of the speed vector: where the aircraft will be in this many seconds.
     "vector_seconds": 30,
+    # Trails: the path of the last trail_seconds, from the regular polls.
+    "trails": True,
+    "trail_seconds": 120,
     "fps": 10,
     "details_seconds": 10,
     # Only needed if touch turns out mirrored or rotated in the case.
@@ -31,7 +34,7 @@ DEFAULTS = {
     # 0, 90, 180 or 270. Taps are turned with it.
     "rotation": 0,
     # Open the AirRadar-setup Wi-Fi when there is no network after boot, or on
-    # a 5 s long-press (Pi with NetworkManager only).
+    # request from the quick menu or settings page (Pi with NetworkManager only).
     "wifi_setup": True,
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
@@ -81,6 +84,7 @@ LIMITS = {
     "fps": (1.0, 30.0),
     "vector_seconds": (0.0, 300.0),
     "details_seconds": (2.0, 120.0),
+    "trail_seconds": (10.0, 900.0),
     "web_port": (0, 65535),
 }
 RANGE_LIMITS = (0.5, 400.0)
@@ -138,7 +142,7 @@ def normalize(data):
             raise ValueError
     except (TypeError, ValueError):
         bad("rotation", "must be 0, 90, 180 or 270")
-    for key in ("wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    for key in ("trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors
 

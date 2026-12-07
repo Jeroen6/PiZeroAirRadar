@@ -66,13 +66,13 @@ def form_to_config(form, current):
         data["range_presets_km"] = presets
     except ValueError:
         errors["range_presets_km"] = "enter numbers separated by commas, e.g. 5, 10, 25, 50"
-    for key in ("range_km", "poll_seconds", "fps", "vector_seconds", "details_seconds"):
+    for key in ("range_km", "poll_seconds", "fps", "vector_seconds", "details_seconds", "trail_seconds"):
         raw[key] = one(key)
         data[key] = raw[key]
     data["rotation"] = one("rotation", "0")
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
-    for key in ("show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    for key in ("trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         data[key] = one(key) == "on"
     cfg, errs = normalize(data)
     for key, msg in errs.items():
@@ -254,6 +254,8 @@ your home, click the numbers), pick an airport, or use your location. Then press
 </section>
 <section><h2>Display</h2>
 {check("show_ground", "Show aircraft and vehicles on the ground")}
+{check("trails", "Show trails (the path each aircraft flew, fading out)")}
+{number("trail_seconds", "Trail length", "How far back the trail goes. Built from the regular downloads: no extra API requests.", "10", " (s)")}
 <div class="row">
 {number("vector_seconds", "Speed line", "Where the aircraft will be in this many seconds; 0 hides it.", "5", " (s)")}
 {number("details_seconds", "Details panel", "How long a tapped aircraft's details stay.", "1", " (s)")}
@@ -308,7 +310,7 @@ def render_wifi(wifi, current, errors=None, done=None):
 <section><h2>Change Wi-Fi</h2>
 <p class="hint">The radar leaves this network and opens its own Wi-Fi, <b>{e(wifi_mod.AP_SSID)}</b>.
 The password and the next steps appear on the round screen. Tap the screen to cancel.
-The same happens when you hold a finger on the screen for 5 seconds.</p>
+You can also start it on the radar: hold a finger on the screen, then tap Wi-Fi setup.</p>
 <form method="post" action="/wifi/setup"><button type="submit">Start Wi-Fi setup</button></form>
 </section><p><a href="/">Back to settings</a></p>""")
     nets = st["networks"]
@@ -475,6 +477,11 @@ class WebServer:
             self.cfg = dict(cfg)
             self._pending = dict(cfg)
         log.info("Settings saved to %s", self.config_path)
+
+    def sync(self, cfg):
+        """Settings changed on the touchscreen: show them here, no re-apply."""
+        with self._lock:
+            self.cfg = dict(cfg)
 
     def take_pending(self):
         with self._lock:

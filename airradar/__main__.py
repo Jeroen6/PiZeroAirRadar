@@ -18,11 +18,11 @@ import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
 from . import __version__  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
-                     writable_config_path)
+                     save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import API, DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
-from .render import Renderer  # noqa: E402
-from .traffic import Home  # noqa: E402
+from .render import Menu, Renderer  # noqa: E402
+from .traffic import Home, Trails  # noqa: E402
 
 log = logging.getLogger("airradar")
 STATS_EVERY_S = 60.0
@@ -171,6 +171,8 @@ def main(argv=None):
     renderer = Renderer(cfg)
     renderer.show_fps = args.show_fps or bool(args.benchmark)
     renderer.set_range(range_km, toast=False)
+    trails = Trails(cfg["trail_seconds"])
+    renderer.trails = trails if cfg["trails"] else None
     rotator = Rotator(cfg["rotation"])
     feed = make_feed(args, cfg, home, range_km)
     feed.start()
@@ -202,6 +204,18 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    def menu_state():
+        return {"trails": cfg["trails"], "ground": cfg["show_ground"],
+                "range": f"{range_km:g} km", "wifi": wifi is not None}
+
+    def persist():
+        try:
+            save_config(writable_config_path(config_path), cfg)
+        except OSError as e:
+            log.warning("Cannot save settings: %s", e)
+        if web:
+            web.sync(cfg)
+
     frame_s = 1.0 / cfg["fps"]
     stats = Stats()
     fps_stats = Stats()
@@ -231,11 +245,14 @@ def main(argv=None):
                     feed = make_feed(args, cfg, home, range_km)
                     feed.start()
                     last_version, aircraft = -1, []
+                    trails.clear()
                 else:
                     feed.set_radius_km(range_km)
                 show_fps = renderer.show_fps
                 renderer = Renderer(cfg)
                 renderer.show_fps = show_fps
+                trails.keep_s = cfg["trail_seconds"]
+                renderer.trails = trails if cfg["trails"] else None
                 renderer.set_range(range_km, t0)
                 touch = getattr(display, "touch", None)
                 if touch:
@@ -271,12 +288,38 @@ def main(argv=None):
 
             for ev in display.poll():
                 if ev[0] == "longpress":
-                    if wifi:
-                        log.info("Long press: starting Wi-Fi setup")
-                        wifi.start_setup()
+                    renderer.selected = None
+                    renderer.menu = Menu(renderer.text, menu_state(), t0)
                     continue
                 if ev[0] == "tap":
                     ev = ("tap",) + rotator.tap(ev[1], ev[2])
+                    menu = renderer.menu
+                    if menu is not None:
+                        action = menu.hit(ev[1], ev[2])
+                        menu.touch(t0)
+                        if action == "close":
+                            renderer.menu = None
+                        elif action == "wifi":
+                            renderer.menu = None
+                            wifi.start_setup()
+                        elif action == "trails":
+                            cfg["trails"] = not cfg["trails"]
+                            renderer.trails = trails if cfg["trails"] else None
+                            persist()
+                        elif action == "ground":
+                            cfg["show_ground"] = not cfg["show_ground"]
+                            persist()
+                        elif action in ("range-", "range+"):
+                            i = presets.index(range_km) if range_km in presets else 0
+                            i = max(0, min(len(presets) - 1, i + (1 if action == "range+" else -1)))
+                            if presets[i] != range_km:
+                                range_km = presets[i]
+                                renderer.set_range(range_km)
+                                feed.set_radius_km(range_km)
+                                state.set("range_km", range_km)
+                        if renderer.menu is not None:
+                            menu.update(menu_state())
+                        continue
                 if ev[0] == "quit":
                     running[0] = False
                 elif ev[0] == "fps":
@@ -301,6 +344,7 @@ def main(argv=None):
             version, latest = feed.get()
             if version != last_version:
                 last_version, aircraft = version, latest
+                trails.update(latest)
             age = feed.status.age(t0)
             shown = aircraft if age is not None and age < DROP_STALE_S else []
 

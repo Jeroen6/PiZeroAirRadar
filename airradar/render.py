@@ -39,7 +39,11 @@ C = {
     "panel_text": (215, 228, 240),
     "warn": (255, 195, 70),
     "dim": (120, 145, 165),
+    "trail": (80, 200, 255),
+    "menu_on": (30, 165, 80),
+    "menu_off": (60, 75, 100),
 }
+TRAIL_BANDS = 4   # fade steps along a trail (each one draw call)
 
 
 def fmt_km(v):
@@ -70,6 +74,92 @@ class Text:
         return s
 
 
+class Menu:
+    """Quick settings drawn over the radar: big touch targets, opened by
+    holding a finger on the screen. items() comes from the main loop."""
+
+    W, H = 300, 300
+    ROW = 58
+
+    def __init__(self, text, state, now, timeout=15.0):
+        self.text = text
+        self.state = state       # {"trails": bool, "ground": bool, "range": "10 km", "wifi": bool}
+        self.until = now + timeout
+        self.timeout = timeout
+        self.rect = pygame.Rect(0, 0, self.W, self.H)
+        self.rect.center = (CX, CY)
+        self.targets = []        # (screen rect, action)
+        self.surface = self._build()
+
+    def touch(self, now):
+        self.until = now + self.timeout
+
+    def update(self, state):
+        self.state = state
+        self.surface = self._build()
+
+    def _build(self):
+        t = self.text
+        s = pygame.Surface((self.W, self.H))
+        s.fill(C["outside"])
+        box = s.get_rect()
+        pygame.draw.rect(s, C["panel"], box, border_radius=16)
+        pygame.draw.rect(s, C["panel_edge"], box, 2, border_radius=16)
+        title = t.render("Quick settings", 26, C["north"])
+        s.blit(title, title.get_rect(midtop=(self.W // 2, 12)))
+        self.targets = []
+        ox, oy = self.rect.topleft
+
+        def target(r, action):
+            self.targets.append((r.move(ox, oy), action))
+
+        def toggle_row(y, label, on, action):
+            s.blit(t.render(label, 24, C["panel_text"]), (20, y + 16))
+            pill = pygame.Rect(self.W - 100, y + 10, 80, 38)
+            pygame.draw.rect(s, C["menu_on"] if on else C["menu_off"], pill, border_radius=19)
+            knob = (pill.right - 19, pill.centery) if on else (pill.left + 19, pill.centery)
+            pygame.draw.circle(s, C["tag"], knob, 15)
+            target(pygame.Rect(0, y, self.W, self.ROW), action)
+
+        y = 48
+        toggle_row(y, "Trails", self.state["trails"], "trails")
+        y += self.ROW
+        toggle_row(y, "Ground traffic", self.state["ground"], "ground")
+        y += self.ROW
+        s.blit(t.render("Range", 24, C["panel_text"]), (20, y + 16))
+        for label, x, action in (("-", self.W - 150, "range-"), ("+", self.W - 60, "range+")):
+            b = pygame.Rect(x, y + 8, 44, 42)
+            pygame.draw.rect(s, C["menu_off"], b, border_radius=10)
+            g = t.render(label, 34, C["tag"])
+            s.blit(g, g.get_rect(center=b.center))
+            target(b.inflate(16, 14), action)
+        v = t.render(self.state["range"], 22, C["tag"])
+        s.blit(v, v.get_rect(center=(self.W - 83, y + 29)))
+        y += self.ROW + 12
+        buttons = [("Wi-Fi setup", "wifi")] if self.state.get("wifi") else []
+        buttons.append(("Close", "close"))
+        bw = (self.W - 40 - 12 * (len(buttons) - 1)) // len(buttons)
+        for i, (label, action) in enumerate(buttons):
+            b = pygame.Rect(20 + i * (bw + 12), y, bw, 46)
+            pygame.draw.rect(s, C["menu_off"] if action != "close" else C["menu_on"], b, border_radius=12)
+            g = t.render(label, 22, C["tag"])
+            s.blit(g, g.get_rect(center=b.center))
+            target(b, action)
+        s.set_colorkey(C["outside"])
+        return s
+
+    def draw(self, frame):
+        frame.blit(self.surface, self.rect)
+        return self.rect
+
+    def hit(self, x, y):
+        """Action at (x, y): an item, None for empty menu space, "close" outside."""
+        for r, action in self.targets:
+            if r.collidepoint(x, y):
+                return action
+        return None if self.rect.collidepoint(x, y) else "close"
+
+
 def polar(r, deg):
     a = math.radians(deg)
     return CX + r * math.sin(a), CY - r * math.cos(a)
@@ -96,6 +186,10 @@ class Renderer:
         self.show_fps = False
         self.fps_line = ""
         self.inside_count = 0
+        self.trails = None           # traffic.Trails, or None when trails are off
+        self._trail_key = None       # what the trail layer was drawn for
+        self.layer = None            # background + trails: what moved things are erased to
+        self.menu = None             # on-screen quick menu (Menu) while open
 
     # --- background ---------------------------------------------------------
     def set_range(self, km, now=None, toast=True):
@@ -103,6 +197,8 @@ class Renderer:
         self.bg = self.bg_cache.get(km)
         if self.bg is None:
             self.bg = self.bg_cache[km] = self._background(km)
+        self.layer = self.bg
+        self._trail_key = None
         self.full = True
         if toast and now is not None:
             self.toast_until = now + 1.5
@@ -136,13 +232,6 @@ class Renderer:
     def draw(self, now, aircraft, status, poll_s):
         """Draw one frame into self.frame; return the list of changed rects."""
         frame = self.frame
-        if self.full:
-            frame.blit(self.bg, (0, 0))
-        else:
-            for r in self.prev_rects:
-                frame.blit(self.bg, r, r)
-        rects = []
-        add = rects.append
         cfg = self.cfg
         km = self.range_km
         ppk = R_RING / km
@@ -160,6 +249,31 @@ class Renderer:
                 rim.append(a)
         inside.sort(key=lambda a: a.dist)
         self.inside_count = len(inside)
+
+        # Trails change only when a poll adds points: they are drawn into the
+        # erase layer then (one full redraw every few seconds), not every frame.
+        trails = self.trails
+        key = None if trails is None else (trails.version, km, show_ground)
+        if key != self._trail_key:
+            self._trail_key = key
+            self.layer = self.bg if trails is None else self._trail_layer(inside + rim, trails, ppk)
+            self.full = True
+
+        if self.full:
+            frame.blit(self.layer, (0, 0))
+        else:
+            for r in self.prev_rects:
+                frame.blit(self.layer, r, r)
+        rects = []
+        add = rects.append
+
+        if trails is not None:  # the newest bit: last poll position to where the aircraft is now
+            for a in inside:
+                dq = trails.points.get(a.hex)
+                if dq:
+                    _, x, y = dq[-1]
+                    add(pygame.draw.aaline(frame, C["trail"], (CX + x * ppk, CY - y * ppk),
+                                           (CX + a.x * ppk, CY - a.y * ppk)))
 
         for a in rim:
             x, y = polar(R_RING, a.bearing)
@@ -225,6 +339,12 @@ class Renderer:
         frame.blit(s, r)
         add(r)
 
+        if self.menu is not None:
+            if now > self.menu.until:
+                self.menu = None
+            else:
+                add(self.menu.draw(frame))
+
         if now < self.toast_until:
             add(self._message(frame, [(f"{fmt_km(km)} km", 60, C["tag"])], CY))
         if self.show_fps and self.fps_line:
@@ -242,6 +362,32 @@ class Renderer:
             dirty = self.prev_rects + rects
         self.prev_rects = rects
         return dirty
+
+    def _trail_layer(self, shown, trails, ppk):
+        """Background plus every shown aircraft's trail, fading toward its far end."""
+        layer = self.bg.copy()
+        face = C["face"]
+        col = C["trail"]
+        shades = [tuple(round(c + (f - c) * (0.15 + 0.75 * i / (TRAIL_BANDS - 1))) for c, f in zip(col, face))
+                  for i in range(TRAIL_BANDS)]
+        for a in shown:
+            dq = trails.points.get(a.hex)
+            if not dq or len(dq) < 2:
+                continue
+            pts = [(CX + x * ppk, CY - y * ppk) for _, x, y in reversed(dq)]   # newest first
+            # Split by distance along the trail so the fade follows the path.
+            seg = [math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1)]
+            total = sum(seg) or 1.0
+            bands, run = [], 0.0
+            for d in seg:
+                bands.append(min(TRAIL_BANDS - 1, int(TRAIL_BANDS * (run + d / 2) / total)))
+                run += d
+            start = 0
+            for i in range(1, len(seg) + 1):
+                if i == len(seg) or bands[i] != bands[start]:
+                    pygame.draw.aalines(layer, shades[bands[start]], False, pts[start:i + 1])
+                    start = i
+        return layer
 
     def _symbol(self, frame, a, sx, sy):
         if a.track is None or not (a.vx or a.vy):

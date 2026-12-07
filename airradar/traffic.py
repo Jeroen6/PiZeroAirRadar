@@ -1,6 +1,7 @@
 """Aircraft model: parse readsb-style JSON, place aircraft on a local km grid
 around home, and dead-reckon them between polls."""
 import math
+from collections import deque
 
 EARTH_KM = 6371.0
 KT_TO_KMH = 1.852
@@ -39,6 +40,41 @@ class Aircraft:
         self.y = self.y0 + self.vy * dt
         self.dist = math.hypot(self.x, self.y)
         self.bearing = math.degrees(math.atan2(self.x, self.y)) % 360.0
+
+
+class Trails:
+    """Recent positions of each aircraft, taken from the regular polls only
+    (no extra API requests). Changes version when a new point is added."""
+
+    def __init__(self, keep_s=120.0, max_points=60):
+        self.keep_s = keep_s
+        self.max_points = max_points
+        self.points = {}   # hex -> deque of (t, x, y)
+        self.version = 0
+
+    def clear(self):
+        self.points.clear()
+        self.version += 1
+
+    def update(self, aircraft):
+        seen = set()
+        for a in aircraft:
+            seen.add(a.hex)
+            dq = self.points.get(a.hex)
+            if dq is None:
+                dq = self.points[a.hex] = deque(maxlen=self.max_points)
+            if dq:
+                t, x, y = dq[-1]
+                jump = math.hypot(a.x0 - x, a.y0 - y)
+                if jump > 2.0 + 0.4 * max(0.0, a.t_pos - t):   # faster than any airliner: bad data
+                    dq.clear()
+            if not dq or (a.t_pos > dq[-1][0] and abs(dq[-1][1] - a.x0) + abs(dq[-1][2] - a.y0) > 0.03):
+                dq.append((a.t_pos, a.x0, a.y0))
+            while dq and a.t_pos - dq[0][0] > self.keep_s:
+                dq.popleft()
+        for h in [h for h in self.points if h not in seen]:
+            del self.points[h]
+        self.version += 1
 
 
 def _num(value):

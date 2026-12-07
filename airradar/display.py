@@ -187,8 +187,8 @@ class FramebufferDisplay:
 
 
 class WindowDisplay:
-    """480x480 window for running on a PC. Click = tap; F = fps; R = next range;
-    W = long-press (Wi-Fi setup, Pi only); Esc = quit."""
+    """480x480 window for running on a PC. Click = tap; right-click or M = hold
+    (quick menu); F = fps; R = next range; Esc = quit."""
 
     def __init__(self, size=480):
         pygame.display.init()
@@ -215,6 +215,8 @@ class WindowDisplay:
                 events.append(("quit",))
             elif e.type == pygame.MOUSEBUTTONUP and e.button == 1:
                 events.append(("tap", e.pos[0], e.pos[1]))
+            elif e.type == pygame.MOUSEBUTTONUP and e.button == 3:
+                events.append(("longpress",))
             elif e.type == pygame.KEYDOWN:
                 if e.key in (pygame.K_ESCAPE, pygame.K_q):
                     events.append(("quit",))
@@ -222,7 +224,7 @@ class WindowDisplay:
                     events.append(("fps",))
                 elif e.key == pygame.K_r:
                     events.append(("range",))
-                elif e.key == pygame.K_w:
+                elif e.key == pygame.K_m:
                     events.append(("longpress",))
         return events
 

@@ -280,6 +280,7 @@ class DemoFeed(_Feed):
         super().__init__(home, radius_km, "demo")
         self.rng = random.Random(seed)
         self.poll_s = poll_s
+        self.spawned = 0
         self.planes = [self._spawn(i, anywhere=True) for i in range(count)]
         self.t = time.monotonic()
 
@@ -294,8 +295,9 @@ class DemoFeed(_Feed):
             x, y = r * 1.4 * math.sin(b), r * 1.4 * math.cos(b)
             track = (math.degrees(b) + 180 + rng.uniform(-40, 40)) % 360
         speed = rng.uniform(220, 880)
+        self.spawned += 1
         return {
-            "hex": f"{0x480000 + i * 7919 % 0xFFFF:06x}",
+            "hex": f"{0x480000 + self.spawned * 7919 % 0xFFFF:06x}",
             "flight": f"{rng.choice(self.AIRLINES)}{rng.randint(10, 9999)}",
             "r": f"PH-{''.join(rng.choice('ABCDEFGHKLMNPRSTVWXYZ') for _ in range(3))}",
             "t": rng.choice(self.TYPES),

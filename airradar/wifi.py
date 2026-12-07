@@ -1,7 +1,7 @@
 """Wi-Fi setup through NetworkManager (nmcli), the default on Raspberry Pi OS Bookworm.
 
-If the Pi has no network some time after boot, or when asked (5 s long-press
-on the screen, or the settings page), it opens its own Wi-Fi network
+If the Pi has no network some time after boot, or when asked (quick menu on
+the screen, or the settings page), it opens its own Wi-Fi network
 "AirRadar-setup" with a password shown on the round screen. A phone that
 joins it is sent to the setup page (captive portal), where you pick your
 Wi-Fi and enter its password; the Pi then leaves setup mode and joins it.

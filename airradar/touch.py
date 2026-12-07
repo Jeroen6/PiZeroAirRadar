@@ -15,7 +15,7 @@ BTN_TOUCH = 0x14A
 EVENT = struct.Struct("llHHi")  # struct input_event with native long time fields
 TAP_MAX_MOVE = 40               # px: further than this is a swipe, not a tap
 RETRY_S = 10.0
-LONG_PRESS_S = 5.0              # hold this long: Wi-Fi setup
+LONG_PRESS_S = 1.5              # hold this long: quick settings menu
 
 
 def find_touch_device(name="ft5x06"):

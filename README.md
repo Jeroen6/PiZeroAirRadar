@@ -54,7 +54,9 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 
 - **Tap an aircraft** (or its label) for details: registration, type, altitude, climb rate, speed, track, distance, bearing, squawk. Tap the panel or wait 10 s to close it.
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
+- **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi setup, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
+- Blue trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
 - API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second; adsb.lol sets its limit by load). The count is on the settings page and in the log every minute.
 - No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
@@ -67,7 +69,7 @@ If the radar has no network 90 seconds after it starts (new place, new router, c
 2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
 3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
 
-To change networks on purpose, **hold a finger on the screen for 5 seconds**, or use **Wi-Fi settings, Start Wi-Fi setup** on the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
+To change networks on purpose, hold a finger on the screen and tap **Wi-Fi setup** in the quick settings, or use **Wi-Fi settings, Start Wi-Fi setup** on the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
 
 ### Settings page
 
@@ -89,11 +91,12 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `poll_seconds` | 5 | How often to fetch (both APIs allow 1 request/s) |
 | `show_ground` | false | Show taxiing aircraft and ground vehicles |
 | `vector_seconds` | 30 | Length of the speed line |
+| `trails`, `trail_seconds` | true, 120 | Show trails, and how far back they go |
 | `fps` | 10 | Frame rate target |
 | `details_seconds` | 10 | How long the details panel stays |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
 | `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
-| `wifi_setup` | true | Open the AirRadar-setup network when offline after boot or on a 5 s long-press |
+| `wifi_setup` | true | Open the AirRadar-setup network when offline after boot or on request |
 | `web_port` | 80 | Settings page port; 0 turns the page off |
 
 Useful commands on the Pi:
@@ -121,7 +124,7 @@ py -m airradar --demo 30             # synthetic traffic
 py -m airradar --lat 52.31 --lon 4.76 --range 25
 ```
 
-Click = tap, `R` = next range, `F` = frame rate on/off, `Esc` = quit. The settings page is at http://localhost:8080/ (only reachable from the PC itself). It reads `config.json` in the folder you start it from if there is one (copy `config.example.json`; it is git-ignored), and remembers the range in `%USERPROFILE%\.pizeroairradar-state.json`.
+Click = tap, right-click or `M` = hold (quick settings), `R` = next range, `F` = frame rate on/off, `Esc` = quit. The settings page is at http://localhost:8080/ (only reachable from the PC itself). It reads `config.json` in the folder you start it from if there is one (copy `config.example.json`; it is git-ignored), and remembers the range in `%USERPROFILE%\.pizeroairradar-state.json`.
 
 `--record traffic.jsonl` saves every live response; `--replay traffic.jsonl` plays it back, which is handy for testing without network.
 

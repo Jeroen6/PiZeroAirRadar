@@ -236,7 +236,7 @@ EOF2
         done
         mkdir -p /etc/NetworkManager/dnsmasq-shared.d
         echo "address=/#/10.42.0.1" > /etc/NetworkManager/dnsmasq-shared.d/airradar-captive.conf
-        ok "Wi-Fi setup network ready (starts when there is no Wi-Fi, or on a 5 s long-press)"
+        ok "Wi-Fi setup network ready (starts when there is no Wi-Fi, or from the quick menu)"
     else
         warn "NetworkManager (nmcli) not found: the Wi-Fi setup network is not available."
     fi
