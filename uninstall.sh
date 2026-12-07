@@ -12,7 +12,8 @@ MARK_END="# <<< PiZeroAirRadar display <<<"
 
 systemctl disable -q --now airradar.service 2>/dev/null || true
 rm -f /etc/systemd/system/airradar.service /usr/local/bin/airradar
-rm -rf /opt/pizeroairradar/app /opt/pizeroairradar/samples /var/lib/pizeroairradar
+rm -f /etc/systemd/system/airradar-update.service /usr/local/bin/airradar-update
+rm -rf /opt/pizeroairradar/app /opt/pizeroairradar/samples /opt/pizeroairradar/src /var/lib/pizeroairradar
 systemctl enable -q getty@tty1.service 2>/dev/null || true
 rm -f /etc/NetworkManager/dnsmasq-shared.d/airradar-captive.conf
 nmcli con delete airradar-setup >/dev/null 2>&1 || true

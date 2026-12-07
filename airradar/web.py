@@ -15,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import airports
+from . import update
 from . import wifi as wifi_mod
 
-from . import __version__
 from .config import MAX_PRESETS, normalize, save_config
 
 log = logging.getLogger(__name__)
@@ -73,9 +73,10 @@ def form_to_config(form, current):
         raw[key] = one(key)
         data[key] = raw[key]
     data["rotation"] = one("rotation", "0")
+    data["update_channel"] = one("update_channel", current.get("update_channel", "release"))
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
-    for key in ("trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    for key in ("auto_update", "trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         data[key] = one(key) == "on"
     cfg, errs = normalize(data)
     for key, msg in errs.items():
@@ -148,6 +149,7 @@ color:var(--white);cursor:pointer;text-transform:uppercase}
 .toggle .seg span{color:var(--off)}
 .toggle .seg .off:checked+span{border-color:var(--white);color:var(--white)}
 .err{color:var(--amber);font-size:12px;text-transform:uppercase}
+.caution-text{color:var(--amber)}
 .banner{padding:10px 12px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;border:1px solid}
 .banner.ok{color:var(--green)}.banner.caution{color:var(--amber)}.banner.fail{color:var(--red)}
 .row{display:flex;justify-content:space-between;gap:10px;font:14px var(--mono);text-transform:uppercase}
@@ -189,6 +191,25 @@ function locate(){
    p=>setLoc(p.coords.latitude,p.coords.longitude,'Location of this device (within '+Math.round(p.coords.accuracy)+' m).'),
    ()=>ipLocate(),{enableHighAccuracy:true,timeout:15000});
  }else ipLocate();}
+async function post(url){const r=await fetch(url,{method:'POST'});return r.json();}
+async function checkUpdate(){
+ $('updmsg').textContent='Checking GitHub...';$('updinst').hidden=true;
+ try{const d=await post('/update/check');
+  if(d.error){$('updmsg').textContent=d.error;$('updmsg').className='hint caution-text';return;}
+  $('updmsg').className='hint';
+  $('updmsg').textContent=d.update?('NEW: '+d.latest+' (running '+d.current+')'):('UP TO DATE: '+d.current);
+  if(d.update){$('updinst').hidden=false;$('updinst').textContent='INSTALL '+d.latest;}}
+ catch(e){$('updmsg').textContent='Check failed.';}}
+async function installUpdate(){
+ if(!confirm('Install the update? The radar tests it, installs it and restarts (about 2 minutes).'))return;
+ $('updinst').hidden=true;
+ const d=await post('/update/install');
+ if(d.error){$('updmsg').textContent=d.error;return;}
+ $('updmsg').textContent='UPDATING: testing, installing, restarting. This page comes back by itself.';
+ const t0=Date.now();
+ const poll=setInterval(async()=>{try{const r=await fetch('/update.json',{cache:'no-store'});const u=await r.json();
+  if(u.state&&u.state!=='running'&&u.time*1000>t0-5000){clearInterval(poll);
+   $('updmsg').textContent=u.message.toUpperCase();$('st-version').textContent=u.version||'';}}catch(e){}},4000);}
 let apTimer=null;
 function findAirport(){
  clearTimeout(apTimer);
@@ -261,6 +282,18 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
     elif errors:
         banner = '<div class="banner caution">Not saved: check the fields marked below.</div>'
 
+    channel = seg("update_channel", (("release", "RELEASES"), ("main", "MAIN")), cfg["update_channel"])
+    if update.available():
+        last = update.last_status()
+        note = ""
+        if last.get("state") == "failed":
+            note = f'<div class="hint caution-text">LAST UPDATE FAILED: {e(last.get("message", ""))}</div>'
+        upd_html = f"""{note}<div id="updmsg" class="hint" role="status"></div>
+<button type="button" onclick="checkUpdate()">Check for updates</button>
+<button type="button" id="updinst" class="caution" hidden onclick="installUpdate()">Install</button>"""
+    else:
+        upd_html = ('<p class="hint">Updates from GitHub work on the radar when it was installed from a git '
+                    'clone of the repository.</p>')
     level = status.get("health_level", "")
     stats = "".join(
         f'<dt>{e(lbl)}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
@@ -346,9 +379,19 @@ Trails come from the regular downloads, no extra requests. 10 fps leaves the Pi 
 </div></details>
 </section>
 <section><h2>WI-FI</h2>{wifi_html}</section>
+<section><h2>SOFTWARE</h2>
+<div class="row"><span>VERSION</span><span id="st-version">{e(update.version())}</span></div>
+{upd_html}
+<div class="label">Update channel</div>
+{channel}
+<div class="hint">Releases: only tagged versions (v0.3.0). Main: every new commit, for a test radar. Save after changing it.</div>
+{toggle("auto_update", "NIGHTLY UPDATE")}
+<div class="hint">At 03:00, installs a newer version by itself. A version that fails its test or stops
+the radar is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</div>
+</section>
 <button type="submit" class="save">SAVE</button>
 </form>
-<footer>PiZeroAirRadar {e(__version__)} &middot; aircraft data adsb.fi / adsb.lol &middot;
+<footer>PiZeroAirRadar {e(update.version())} &middot; aircraft data adsb.fi / adsb.lol &middot;
 airports <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> &middot; font B612</footer>
 </main><script>{JS}</script></body></html>"""
 
@@ -494,6 +537,9 @@ class WebServer:
                 elif url.path == "/airports":
                     q = parse_qs(url.query or "").get("q", [""])[0][:60]
                     self._send(200, json.dumps(airports.search(q)), "application/json")
+                elif url.path == "/update.json":
+                    self._send(200, json.dumps(dict(update.last_status(), installed=update.version())),
+                               "application/json")
                 elif url.path == "/config.json":
                     self._send(200, json.dumps(server.current(), indent=2), "application/json")
                 else:
@@ -503,7 +549,7 @@ class WebServer:
 
             def do_POST(self):
                 path = urlsplit(self.path).path
-                if path not in ("/", "/wifi", "/wifi/setup"):
+                if path not in ("/", "/wifi", "/wifi/setup", "/update/check", "/update/install"):
                     return self._send(404, "Not found", "text/plain")
                 # Refuse posts made by other web sites in the visitor's browser.
                 origin = self.headers.get("Origin")
@@ -516,6 +562,12 @@ class WebServer:
                 if not 0 <= length <= MAX_BODY:
                     return self._send(413, "Too large", "text/plain")
                 form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+                if path == "/update/check":
+                    return self._send(200, json.dumps(update.check()), "application/json")
+                if path == "/update/install":
+                    err = update.start_install()
+                    return self._send(200, json.dumps({"error": err} if err else {"started": True}),
+                                      "application/json")
                 if path == "/wifi/setup":
                     if server.wifi is None:
                         return self._send(404, "Not found", "text/plain")

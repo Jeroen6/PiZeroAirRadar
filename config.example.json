@@ -23,5 +23,7 @@
   "touch_invert_y": false,
   "rotation": 0,
   "wifi_setup": true,
+  "update_channel": "release",
+  "auto_update": false,
   "web_port": 80
 }

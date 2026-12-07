@@ -38,6 +38,11 @@ DEFAULTS = {
     # Open the AirRadar-setup Wi-Fi when there is no network after boot, or on
     # request from the quick menu or settings page (Pi with NetworkManager only).
     "wifi_setup": True,
+    # Updates from GitHub (sudo airradar-update, or the settings page):
+    # "release" = newest tag like v0.3.0, "main" = newest commit (test radars).
+    "update_channel": "release",
+    # Install updates by itself at night (03:00 local time).
+    "auto_update": False,
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
 }
@@ -145,7 +150,9 @@ def normalize(data):
     except (TypeError, ValueError):
         bad("rotation", "must be 0, 90, 180 or 270")
     cfg["home_label"] = " ".join(str(cfg["home_label"] or "").split())[:60]
-    for key in ("trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    if cfg["update_channel"] not in ("release", "main"):
+        bad("update_channel", "must be release or main")
+    for key in ("auto_update", "trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors
 

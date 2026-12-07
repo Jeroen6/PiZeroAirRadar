@@ -16,7 +16,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
-from . import __version__  # noqa: E402
+from . import update  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
@@ -151,7 +151,7 @@ def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(levelname)s %(name)s: %(message)s")
-    log.info("PiZeroAirRadar %s", __version__)
+    log.info("PiZeroAirRadar %s", update.version())
     config_path = args.config or default_config_path()
     cfg = args.cfg = load_config(config_path)
     if args.lat is not None:
@@ -195,6 +195,7 @@ def main(argv=None):
             log.info("nmcli not found: Wi-Fi setup is off")
     if web:
         web.wifi = wifi
+    nightly = update.Nightly() if on_pi and not args.benchmark else None
     screen_version = None
 
     running = [True]
@@ -386,6 +387,8 @@ def main(argv=None):
                     break
                 continue
             if t1 - stats.t0 >= STATS_EVERY_S:
+                if nightly:
+                    nightly.tick(cfg)
                 log.info("%s; %d aircraft; source %s; %s", stats.line(t1), len(shown),
                          feed.status.label, api_line(cfg))
                 stats.reset(t1)

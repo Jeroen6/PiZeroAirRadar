@@ -16,16 +16,20 @@ Boot the Pi with the HyperPixel attached. The screen stays black until step 2.
 
 ## 2. Install the display, touch and radar app
 
-The repository lives on your PC in `F:\PiRadar` (local git only, no GitHub). Copy it to the Pi from PowerShell with the built-in OpenSSH `scp`, then run the installer over SSH:
-
-```powershell
-scp -r F:\PiRadar <user>@airradar.local:PiRadar
-ssh <user>@airradar.local
-```
+Get the code onto the Pi with git (needed for updates later, see below). While the GitHub repository is public:
 
 ```bash
-cd PiRadar
+sudo apt-get install -y git
+git clone https://github.com/Jeroen6/PiZeroAirRadar.git
+cd PiZeroAirRadar
 sudo bash install.sh
+```
+
+While it is private, copy your local clone (it includes the `.git` folder) from PowerShell instead, with the built-in OpenSSH `scp`; `<repo folder>` is where you cloned it on the PC:
+
+```powershell
+scp -r <repo folder> <user>@airradar.local:PiZeroAirRadar
+ssh <user>@airradar.local "cd PiZeroAirRadar && sudo bash install.sh"
 ```
 
 Use `sudo bash install.sh` rather than `./install.sh`: `scp` from Windows does not keep the executable bit. Line endings are kept as LF by `.gitattributes`, even with `core.autocrlf=true`.
@@ -41,14 +45,31 @@ What it does:
 
 Then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black) and set your home location on the settings page, **http://airradar.local/** (see below).
 
-### Updating the app later
+### Updating
 
-After changing code on the PC, copy the repo again and reinstall only the app (no config.txt changes, no reboot):
+The installer keeps a git checkout in `/opt/pizeroairradar/src`. To update:
 
-```powershell
-scp -r F:\PiRadar <user>@airradar.local:PiRadar
-ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
+```bash
+sudo airradar-update             # install the newest release, if there is one
+sudo airradar-update --check     # only check
+sudo airradar-update --rollback  # back to the version before the last update
+sudo airradar-update --main      # this once, the newest commit on main instead of a release
 ```
+
+Or on the settings page, under **Software**: Check for updates, then Install. The same box sets the update channel (**Releases**, the default, or **Main** for a test radar) and an optional **nightly update** at 03:00 (off by default).
+
+An update fetches from GitHub, runs the new version for a few seconds without a screen, installs it with `install.sh --app-only` and checks that the radar keeps running for 30 s. If the test or the restart fails, the previous version is put back and the settings page shows why. Your settings in `/etc/pizeroairradar/config.json` are kept.
+
+**Releases** are git tags like `v0.3.0` on the GitHub repository. To publish one from the PC, after committing:
+
+```bash
+git tag v0.3.0
+git push origin main v0.3.0
+```
+
+**Private repository:** the Pi needs a read-only key. Run `sudo airradar-update --setup-key`; it prints a public key and the GitHub page to add it on (Settings, Deploy keys, leave write access off). Once the repository is public this is not needed.
+
+To try code that is not on GitHub yet, copy the folder over and run `sudo bash install.sh --app-only` from it, as above. `airradar-update` keeps its own checkout and only installs again when GitHub has a newer version.
 
 ## 3. Using the radar
 
@@ -87,6 +108,8 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | --- | --- | --- |
 | `latitude`, `longitude` | Amsterdam | Home location, centre of the radar |
 | `home_label` | empty | Name shown with the home position; set when you pick an airport |
+| `update_channel` | `release` | `release` (newest tag like `v0.3.0`) or `main` (newest commit) for `airradar-update` |
+| `auto_update` | `false` | Install a newer version by itself at 03:00 |
 | `range_km`, `range_presets_km` | 10, [5, 10, 25, 50] | Start range and the ranges a tap cycles through |
 | `source`, `fallback_source` | `adsbfi`, `adsblol` | `adsbfi`, `adsblol` or `airplaneslive` (airplanes.live now asks for a paid plan) |
 | `poll_seconds` | 5 | How often to fetch (both APIs allow 1 request/s) |
@@ -119,7 +142,7 @@ The same app runs in a 480x480 window on Windows; the mouse acts as the touchscr
 
 ```powershell
 py -m pip install pygame
-cd F:\PiRadar
+cd <repo folder>
 py -m airradar                       # live data around the config's home
 py -m airradar --demo 30             # synthetic traffic
 py -m airradar --lat 52.31 --lon 4.76 --range 25
@@ -146,7 +169,7 @@ airradar/          the app (python -m airradar)
   data/airports.tsv  airports from OurAirports (rebuild: tools/make-airports.py)
   data/fonts/        B612 fonts (SIL OFL) for the settings page and on-screen menus
 system/            systemd units
-tools/             milestone 1 display and touch checks
+tools/             display and touch checks, airradar-update.py (the updater)
 samples/           a saved adsb.fi response around Schiphol for --replay
 ```
 

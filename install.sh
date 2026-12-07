@@ -27,6 +27,8 @@ PIMORONI_REPO="https://github.com/pimoroni/hyperpixel2r"
 # Pinned so a change upstream cannot silently break the install.
 PIMORONI_COMMIT="2af6cafbdaf4a8e44509ae45517a373f488adc02"
 APP_DIR="$PREFIX/app"
+SRC_DIR="$PREFIX/src"   # git checkout that airradar-update keeps up to date
+DEFAULT_REMOTE="https://github.com/Jeroen6/PiZeroAirRadar.git"
 ETC_DIR="/etc/pizeroairradar"
 
 MARK_BEGIN="# >>> PiZeroAirRadar display (managed by install.sh, do not edit) >>>"
@@ -196,6 +198,30 @@ install -m 755 "$REPO_DIR/tools/airradar-touchtest.py" /usr/local/bin/airradar-t
 ok "airradar-check, airradar-testpattern, airradar-touchtest"
 }
 
+# --- Git checkout for airradar-update --------------------------------------------
+setup_checkout() {
+    command -v git >/dev/null 2>&1 || apt-get install -y -qq git
+    rgit() { git -c safe.directory="$REPO_DIR" -C "$REPO_DIR" "$@"; }
+    if rgit rev-parse --git-dir >/dev/null 2>&1; then
+        rgit describe --tags --always --dirty > "$APP_DIR/airradar/VERSION" 2>/dev/null || true
+    fi
+    if [ "$REPO_DIR" = "$SRC_DIR" ] || [ -d "$SRC_DIR/.git" ]; then
+        ok "Updates: sudo airradar-update (checkout in $SRC_DIR)"
+        return
+    fi
+    if ! rgit rev-parse --git-dir >/dev/null 2>&1; then
+        warn "$REPO_DIR is not a git clone (no .git folder): airradar-update is not available."
+        return
+    fi
+    url="$(rgit remote get-url origin 2>/dev/null || echo "$DEFAULT_REMOTE")"
+    case "$url" in http*|git@*|ssh:*|file:*|/*) ;; *) url="$DEFAULT_REMOTE" ;; esac
+    # Cloned from the local copy: works offline and for a private repository.
+    git -c safe.directory='*' clone -q --no-hardlinks "$REPO_DIR" "$SRC_DIR"
+    git -C "$SRC_DIR" checkout -q --detach "$(rgit rev-parse HEAD)"
+    git -C "$SRC_DIR" remote set-url origin "$url"
+    ok "Updates: sudo airradar-update (from $url)"
+}
+
 # --- Radar app -------------------------------------------------------------------
 install_app() {
     info "Installing the radar app"
@@ -218,7 +244,10 @@ install_app() {
 PYTHONPATH=/opt/pizeroairradar/app PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -m airradar "$@"
 EOF2
     chmod 755 /usr/local/bin/airradar
+    install -m 755 "$REPO_DIR/tools/airradar-update.py" /usr/local/bin/airradar-update
+    install -m 644 "$REPO_DIR/system/airradar-update.service" /etc/systemd/system/airradar-update.service
     ok "App in $APP_DIR, command: airradar"
+    setup_checkout
 
     mkdir -p "$ETC_DIR"
     if [ ! -f "$ETC_DIR/config.json" ]; then
