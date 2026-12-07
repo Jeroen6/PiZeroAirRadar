@@ -14,10 +14,11 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
-import pygame  # noqa: E402
+import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
 from . import __version__  # noqa: E402
-from .config import State, default_config_path, default_state_path, load_config  # noqa: E402
+from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
+                     writable_config_path)
 from .display import merge_bands  # noqa: E402
 from .feeds import DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
 from .render import Renderer  # noqa: E402
@@ -44,6 +45,8 @@ def parse_args(argv):
     p.add_argument("--lon", type=float, help="override home longitude")
     p.add_argument("--range", type=float, dest="range_km", help="start at this range in km")
     p.add_argument("--show-fps", action="store_true", help="show frame rate on screen (F toggles on desktop)")
+    p.add_argument("--web-port", type=int, metavar="PORT",
+                   help="settings page port (default: config web_port, 8080 in a desktop window; 0 = off)")
     p.add_argument("--benchmark", type=float, metavar="SECONDS",
                    help="draw as fast as possible for SECONDS, print frame times, exit")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -99,12 +102,47 @@ def next_range(presets, current):
     return bigger[0] if bigger else presets[0]
 
 
+def make_feed(args, cfg, home, range_km):
+    if args.demo is not None:
+        return DemoFeed(home, range_km, args.demo, poll_s=cfg["poll_seconds"])
+    if args.replay:
+        return ReplayFeed(home, range_km, args.replay)
+    return LiveFeed(home, range_km, cfg, record_path=args.record)
+
+
+def start_web(args, cfg, config_path, get_status):
+    windowed = args.desktop or sys.platform in ("win32", "darwin")
+    port = args.web_port if args.web_port is not None else (8080 if windowed or args.headless else cfg["web_port"])
+    if not port or args.benchmark:
+        return None
+    from .web import WebServer
+    # On a PC only this computer can reach the page; on the Pi the whole home network.
+    bind = "127.0.0.1" if windowed or args.headless else "0.0.0.0"
+    web = WebServer(port, bind, writable_config_path(config_path), cfg, get_status)
+    try:
+        web.start()
+    except OSError as e:
+        log.warning("Settings page not started on port %d: %s", port, e)
+        return None
+    return web
+
+
+def fmt_duration(s):
+    s = int(s)
+    if s < 120:
+        return f"{s} s"
+    if s < 7200:
+        return f"{s // 60} min"
+    return f"{s // 3600} h {s % 3600 // 60} min" if s < 172800 else f"{s // 86400} days"
+
+
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(levelname)s %(name)s: %(message)s")
     log.info("PiZeroAirRadar %s", __version__)
-    cfg = args.cfg = load_config(args.config or default_config_path())
+    config_path = args.config or default_config_path()
+    cfg = args.cfg = load_config(config_path)
     if args.lat is not None:
         cfg["latitude"] = args.lat
     if args.lon is not None:
@@ -121,14 +159,15 @@ def main(argv=None):
     renderer = Renderer(cfg)
     renderer.show_fps = args.show_fps or bool(args.benchmark)
     renderer.set_range(range_km, toast=False)
-
-    if args.demo is not None:
-        feed = DemoFeed(home, range_km, args.demo, poll_s=cfg["poll_seconds"])
-    elif args.replay:
-        feed = ReplayFeed(home, range_km, args.replay)
-    else:
-        feed = LiveFeed(home, range_km, cfg, record_path=args.record)
+    feed = make_feed(args, cfg, home, range_km)
     feed.start()
+
+    started = time.monotonic()
+    status = {}  # shown on the settings page; replaced (not mutated) once a second
+
+    def get_status():
+        return status
+    web = start_web(args, cfg, config_path, get_status)
 
     running = [True]
 
@@ -142,11 +181,44 @@ def main(argv=None):
     fps_stats = Stats()
     last_version = -1
     aircraft = []
-    started = time.monotonic()
+    shown = []
+    fps_now = 0.0
+    next_status = 0.0
     next_frame = started
     try:
         while running[0]:
             t0 = time.monotonic()
+
+            # Settings saved on the web page: apply without a restart.
+            new = web.take_pending() if web else None
+            if new:
+                old, cfg = cfg, new
+                args.cfg = cfg
+                presets = cfg["range_presets_km"]
+                if cfg["range_km"] != old["range_km"] or range_km not in presets:
+                    range_km = cfg["range_km"]
+                    state.set("range_km", range_km)
+                feed_keys = ("latitude", "longitude", "source", "fallback_source", "poll_seconds")
+                if any(cfg[k] != old[k] for k in feed_keys):
+                    feed.stop()
+                    home = Home(cfg["latitude"], cfg["longitude"])
+                    feed = make_feed(args, cfg, home, range_km)
+                    feed.start()
+                    last_version, aircraft = -1, []
+                else:
+                    feed.set_radius_km(range_km)
+                show_fps = renderer.show_fps
+                renderer = Renderer(cfg)
+                renderer.show_fps = show_fps
+                renderer.set_range(range_km, t0)
+                touch = getattr(display, "touch", None)
+                if touch:
+                    touch.swap_xy, touch.invert_x, touch.invert_y = (
+                        cfg["touch_swap_xy"], cfg["touch_invert_x"], cfg["touch_invert_y"])
+                frame_s = 1.0 / cfg["fps"]
+                log.info("New settings: home %.4f, %.4f; range %g km; presets %s; source %s",
+                         cfg["latitude"], cfg["longitude"], range_km, presets, cfg["source"])
+
             for ev in display.poll():
                 if ev[0] == "quit":
                     running[0] = False
@@ -183,9 +255,20 @@ def main(argv=None):
 
             if t1 - fps_stats.t0 >= 2.0:
                 el = t1 - fps_stats.t0
-                renderer.fps_line = (f"{fps_stats.frames / el:.1f} fps  "
-                                     f"{1000 * fps_stats.work / max(fps_stats.frames, 1):.0f} ms")
+                fps_now = fps_stats.frames / el
+                renderer.fps_line = f"{fps_now:.1f} fps  {1000 * fps_stats.work / max(fps_stats.frames, 1):.0f} ms"
                 fps_stats.reset(t1)
+            if web and t1 >= next_status:
+                next_status = t1 + 1.0
+                err = feed.status.error
+                status = {
+                    "source": feed.status.label + (f" (error: {err[:60]})" if err else ""),
+                    "data_age": "waiting for first data" if age is None else f"{fmt_duration(age)} ago",
+                    "aircraft": str(renderer.inside_count),
+                    "range": f"{range_km:g} km",
+                    "fps": f"{fps_now:.1f}" if fps_now else "measuring",
+                    "uptime": fmt_duration(t1 - started),
+                }
             if args.benchmark:
                 if t1 - started >= args.benchmark:
                     print(f"Benchmark ({len(shown)} aircraft from {feed.status.label}): {stats.line(t1)}")
@@ -202,6 +285,8 @@ def main(argv=None):
                 next_frame = time.monotonic()  # running late: don't try to catch up
     finally:
         feed.stop()
+        if web:
+            web.stop()
         display.close()
     return 0
 

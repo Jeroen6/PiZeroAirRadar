@@ -2,7 +2,7 @@
 
 A small air-traffic radar: a Raspberry Pi Zero W behind a Pimoroni HyperPixel 2.1 Round (480x480) showing aircraft around a home location, using an online ADS-B API (adsb.fi, with adsb.lol as fallback). Inspired by [ESP32 Plane Radar](https://github.com/MatixYo/ESp32-Plane-Radar).
 
-Status: **milestone 2, radar app.** Display and touch (milestone 1) work. The web settings page comes later; for now settings live in a JSON file.
+Status: **milestone 4, settings page.** Display and touch (milestone 1) and the radar app (milestone 2) work on the Pi.
 
 ## 1. Prepare the SD card
 
@@ -39,11 +39,7 @@ What it does:
 - installs `python3-pygame`, the radar app in `/opt/pizeroairradar/app`, the `airradar` command and `airradar.service` (starts at boot, restarts on failure), and turns off the console login on the round screen (`getty@tty1`; SSH is unaffected)
 - creates `/etc/pizeroairradar/config.json` from `config.example.json` if it does not exist yet
 
-Set your home location, then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black):
-
-```bash
-sudo nano /etc/pizeroairradar/config.json     # latitude, longitude
-```
+Then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black) and set your home location on the settings page, **http://airradar.local/** (see below).
 
 ### Updating the app later
 
@@ -62,7 +58,13 @@ ssh <user>@airradar.local "cd PiRadar && sudo bash install.sh --app-only"
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
 - No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
 
-Settings in `/etc/pizeroairradar/config.json` (restart with `sudo systemctl restart airradar` after editing):
+### Settings page
+
+Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the location, paste coordinates copied from a map, like `52.3676, 4.9041`.
+
+The page has no password: anyone on your home network can change the settings. It refuses form posts made by other web sites. Set `web_port` to `0` to turn it off.
+
+The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `sudo systemctl restart airradar`):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -75,6 +77,7 @@ Settings in `/etc/pizeroairradar/config.json` (restart with `sudo systemctl rest
 | `fps` | 10 | Frame rate target |
 | `details_seconds` | 10 | How long the details panel stays |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
+| `web_port` | 80 | Settings page port; 0 turns the page off |
 
 Useful commands on the Pi:
 
@@ -101,7 +104,7 @@ py -m airradar --demo 30             # synthetic traffic
 py -m airradar --lat 52.31 --lon 4.76 --range 25
 ```
 
-Click = tap, `R` = next range, `F` = frame rate on/off, `Esc` = quit. It reads `config.json` in the folder you start it from if there is one (copy `config.example.json`; it is git-ignored), and remembers the range in `%USERPROFILE%\.pizeroairradar-state.json`.
+Click = tap, `R` = next range, `F` = frame rate on/off, `Esc` = quit. The settings page is at http://localhost:8080/ (only reachable from the PC itself). It reads `config.json` in the folder you start it from if there is one (copy `config.example.json`; it is git-ignored), and remembers the range in `%USERPROFILE%\.pizeroairradar-state.json`.
 
 `--record traffic.jsonl` saves every live response; `--replay traffic.jsonl` plays it back, which is handy for testing without network.
 
@@ -115,6 +118,8 @@ airradar/          the app (python -m airradar)
   render.py        pygame drawing: cached background, dirty rectangles, tags, details panel
   display.py       output: /dev/fb0, desktop window, headless
   touch.py         taps from the ft5x06 touch controller (evdev)
+  web.py           settings page (standard library http.server)
+  config.py        defaults, checks, loading and saving config.json
 system/            systemd units
 tools/             milestone 1 display and touch checks
 samples/           a saved adsb.fi response around Schiphol for --replay

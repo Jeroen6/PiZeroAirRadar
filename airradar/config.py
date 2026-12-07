@@ -27,7 +27,11 @@ DEFAULTS = {
     "touch_swap_xy": False,
     "touch_invert_x": False,
     "touch_invert_y": False,
+    # Settings page: http://airradar.local/ (0 turns it off).
+    "web_port": 80,
 }
+
+SOURCE_NAMES = ("adsbfi", "adsblol", "airplaneslive")
 
 SYSTEM_CONFIG = "/etc/pizeroairradar/config.json"
 SYSTEM_STATE_DIR = "/var/lib/pizeroairradar"
@@ -54,36 +58,112 @@ def _read_json(path):
         return json.load(f)
 
 
-def load_config(path):
+def writable_config_path(path):
+    """Where the settings page saves: the loaded file, else the system or local one."""
+    if path:
+        return path
+    if sys.platform != "win32" and os.access(os.path.dirname(SYSTEM_CONFIG), os.W_OK):
+        return SYSTEM_CONFIG
+    return "config.json"
+
+
+# Limits, shared by the config file and the settings page.
+LIMITS = {
+    "latitude": (-90.0, 90.0),
+    "longitude": (-180.0, 180.0),
+    "poll_seconds": (2.0, 60.0),
+    "fps": (1.0, 30.0),
+    "vector_seconds": (0.0, 300.0),
+    "details_seconds": (2.0, 120.0),
+    "web_port": (0, 65535),
+}
+RANGE_LIMITS = (0.5, 400.0)
+MAX_PRESETS = 8
+
+
+def normalize(data):
+    """Merge data over DEFAULTS and check it. Returns (cfg, errors); cfg is
+    usable even when there are errors (bad values fall back to defaults)."""
     cfg = dict(DEFAULTS)
+    errors = {}
+    for key, value in data.items():
+        if key.startswith("_"):
+            continue  # comments
+        if key not in DEFAULTS:
+            log.warning("Unknown config key %r ignored", key)
+            continue
+        cfg[key] = value
+
+    def bad(key, msg):
+        errors[key] = msg
+        cfg[key] = DEFAULTS[key]
+
+    for key, (lo, hi) in LIMITS.items():
+        try:
+            v = float(cfg[key])
+            if v != v or not lo <= v <= hi:
+                raise ValueError
+            cfg[key] = int(v) if key == "web_port" else v
+        except (TypeError, ValueError):
+            bad(key, f"must be a number from {lo:g} to {hi:g}")
+    try:
+        presets = sorted({round(float(p), 1) for p in cfg["range_presets_km"]})
+        if not presets or len(presets) > MAX_PRESETS:
+            raise ValueError
+        if any(not RANGE_LIMITS[0] <= p <= RANGE_LIMITS[1] for p in presets):
+            raise ValueError
+        cfg["range_presets_km"] = presets
+    except (TypeError, ValueError):
+        bad("range_presets_km", f"1 to {MAX_PRESETS} ranges, each {RANGE_LIMITS[0]:g} to {RANGE_LIMITS[1]:g} km")
+        cfg["range_presets_km"] = [float(p) for p in DEFAULTS["range_presets_km"]]
+    try:
+        cfg["range_km"] = float(cfg["range_km"])
+    except (TypeError, ValueError):
+        cfg["range_km"] = DEFAULTS["range_km"]
+    if cfg["range_km"] not in cfg["range_presets_km"]:
+        cfg["range_km"] = min(cfg["range_presets_km"], key=lambda p: abs(p - cfg["range_km"]))
+    if cfg["source"] not in SOURCE_NAMES:
+        bad("source", "unknown data source")
+    if cfg["fallback_source"] not in SOURCE_NAMES + ("",):
+        bad("fallback_source", "unknown data source")
+    for key in ("show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+        cfg[key] = bool(cfg[key])
+    return cfg, errors
+
+
+def load_config(path):
+    data = {}
     if path:
         try:
             data = _read_json(path)
+            log.info("Config: %s", path)
         except (OSError, ValueError) as e:
             log.error("Cannot read config %s (%s); using defaults", path, e)
-            data = {}
-        for key, value in data.items():
-            if key.startswith("_"):
-                continue  # comments
-            if key not in DEFAULTS:
-                log.warning("Unknown config key %r ignored", key)
-                continue
-            cfg[key] = value
-        log.info("Config: %s", path)
     else:
         log.info("No config file; using defaults (home = Amsterdam)")
-    try:
-        cfg["latitude"] = float(cfg["latitude"])
-        cfg["longitude"] = float(cfg["longitude"])
-        presets = sorted({float(p) for p in cfg["range_presets_km"] if float(p) > 0})
-        cfg["range_presets_km"] = presets or DEFAULTS["range_presets_km"]
-        cfg["range_km"] = float(cfg["range_km"])
-        cfg["poll_seconds"] = max(2.0, float(cfg["poll_seconds"]))
-        cfg["fps"] = max(1.0, float(cfg["fps"]))
-    except (TypeError, ValueError) as e:
-        log.error("Bad value in config (%s); using defaults", e)
-        return dict(DEFAULTS)
+    cfg, errors = normalize(data)
+    for key, msg in errors.items():
+        log.error("Config %s: %s; using the default", key, msg)
     return cfg
+
+
+def save_config(path, cfg):
+    """Write cfg atomically, keeping any _comment keys already in the file."""
+    out = {}
+    try:
+        out = {k: v for k, v in _read_json(path).items() if k.startswith("_")}
+    except (OSError, ValueError):
+        pass
+    out.update({k: cfg[k] for k in DEFAULTS})
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=2)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 
 class State:

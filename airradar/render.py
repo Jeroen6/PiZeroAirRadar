@@ -95,6 +95,7 @@ class Renderer:
         self.toast_until = 0.0
         self.show_fps = False
         self.fps_line = ""
+        self.inside_count = 0
 
     # --- background ---------------------------------------------------------
     def set_range(self, km, now=None, toast=True):
@@ -158,6 +159,7 @@ class Renderer:
             elif a.dist <= km * RIM_FACTOR:
                 rim.append(a)
         inside.sort(key=lambda a: a.dist)
+        self.inside_count = len(inside)
 
         for a in rim:
             x, y = polar(R_RING, a.bearing)
