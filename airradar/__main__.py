@@ -20,7 +20,7 @@ from . import update  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
-from .feeds import API, DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
+from .feeds import API, BUDGET, DemoFeed, LiveFeed, ReplayFeed, adsblol_limit, fmt_wait  # noqa: E402
 from .render import Menu, Renderer, home_edge_text  # noqa: E402
 from .traffic import Home, Trails  # noqa: E402
 
@@ -138,6 +138,15 @@ def api_line(cfg):
             f"normal is {3600 / cfg['poll_seconds']:.0f}/hour")
 
 
+def budget_line(cfg):
+    """adsb.lol requests in the last 24 h against its daily limit."""
+    BUDGET.set_limit("adsblol", adsblol_limit(cfg))
+    n, cap, limit = BUDGET.used("adsblol")
+    wait = BUDGET.wait("adsblol")
+    line = f"{n} of {cap} in 24 h (limit {limit}/day{', key' if cfg['adsblol_api_key'] else ''})"
+    return line + (f"; paused, next in {fmt_wait(wait)}" if wait > 0 else "")
+
+
 def fmt_duration(s):
     s = int(s)
     if s < 120:
@@ -158,7 +167,9 @@ def main(argv=None):
         cfg["latitude"] = args.lat
     if args.lon is not None:
         cfg["longitude"] = args.lon
-    state = State(args.state or default_state_path())
+    state_path = args.state or default_state_path()
+    state = State(state_path)
+    BUDGET.load(os.path.splitext(state_path)[0] + "-api-budget.json")
     presets = cfg["range_presets_km"]
     range_km = args.range_km or state.get("range_km") or cfg["range_km"]
     home = Home(cfg["latitude"], cfg["longitude"])
@@ -387,6 +398,7 @@ def main(argv=None):
                     "fps": f"{fps_now:.1f}" if fps_now else "measuring",
                     "uptime": fmt_duration(t1 - started),
                     "api": api_line(cfg),
+                    "budget": budget_line(cfg),
                 }
             if args.benchmark:
                 if t1 - started >= args.benchmark:

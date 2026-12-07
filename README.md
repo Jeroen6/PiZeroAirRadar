@@ -80,7 +80,8 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
 - Gray trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
-- API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second; adsb.lol sets its limit by load). The count is on the settings page and in the log every minute.
+- API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second). The count is on the settings page and in the log every minute.
+- adsb.lol daily limit: 500 requests a day per IP without a key, 1,000 with a free key, 7,200 for feeders ([docs](https://www.adsb.lol/docs); over the limit it answers 429). The radar uses at most 90% of it, counted over the last 24 h and kept across restarts: as a backup it runs at full speed for a short outage of adsb.fi (about 5 minutes), then about one request every 3 minutes (1.5 with a key). A 429 pauses it for as long as adsb.lol asks. Put a key in the settings page (sent as `x-api-key`); for a feeder key also set the daily limit.
 - No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
 
 ### Wi-Fi setup
@@ -113,7 +114,9 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `auto_update` | `false` | Install a newer version by itself at 03:00 |
 | `range_km`, `range_presets_km` | 10, [5, 10, 25, 50] | Start range and the ranges a tap cycles through |
 | `source`, `fallback_source` | `adsbfi`, `adsblol` | `adsbfi`, `adsblol` or `airplaneslive` (airplanes.live now asks for a paid plan) |
-| `poll_seconds` | 5 | How often to fetch (both APIs allow 1 request/s) |
+| `poll_seconds` | 5 | How often to fetch (adsb.fi allows 1 request/s) |
+| `adsblol_api_key` | empty | Optional adsb.lol key, raises its limit to 1,000/day |
+| `adsblol_daily_limit` | 0 | adsb.lol requests per day; 0 = 500, or 1,000 with a key |
 | `show_ground` | false | Show taxiing aircraft and ground vehicles |
 | `vector_seconds` | 30 | Length of the speed line |
 | `trails`, `trail_seconds` | true, 120 | Show trails, and how far back they go |

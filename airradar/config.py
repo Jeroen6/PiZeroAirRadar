@@ -20,6 +20,11 @@ DEFAULTS = {
     "source": "adsbfi",
     "fallback_source": "adsblol",
     "poll_seconds": 5,
+    # adsb.lol: optional free key (sent as x-api-key) raises its limit from 500 to
+    # 1,000 requests a day. Daily limit 0 = 500 without key, 1,000 with key; set
+    # it yourself for a feeder key (7,200). The radar uses at most 90% of it.
+    "adsblol_api_key": "",
+    "adsblol_daily_limit": 0,
     "show_ground": False,
     # Length of the speed vector: where the aircraft will be in this many seconds.
     "vector_seconds": 30,
@@ -93,6 +98,7 @@ LIMITS = {
     "details_seconds": (2.0, 120.0),
     "trail_seconds": (10.0, 900.0),
     "web_port": (0, 65535),
+    "adsblol_daily_limit": (0, 1000000),
 }
 RANGE_LIMITS = (0.5, 400.0)
 MAX_PRESETS = 8
@@ -120,7 +126,7 @@ def normalize(data):
             v = float(cfg[key])
             if v != v or not lo <= v <= hi:
                 raise ValueError
-            cfg[key] = int(v) if key == "web_port" else v
+            cfg[key] = int(v) if key in ("web_port", "adsblol_daily_limit") else v
         except (TypeError, ValueError):
             bad(key, f"must be a number from {lo:g} to {hi:g}")
     try:
@@ -150,6 +156,11 @@ def normalize(data):
     except (TypeError, ValueError):
         bad("rotation", "must be 0, 90, 180 or 270")
     cfg["home_label"] = " ".join(str(cfg["home_label"] or "").split())[:60]
+    key = str(cfg["adsblol_api_key"] or "").strip()
+    if len(key) > 200 or any(c.isspace() or not c.isprintable() for c in key):
+        bad("adsblol_api_key", "paste the key exactly, without spaces")
+    else:
+        cfg["adsblol_api_key"] = key
     if cfg["update_channel"] not in ("release", "main"):
         bad("update_channel", "must be release or main")
     for key in ("auto_update", "trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):

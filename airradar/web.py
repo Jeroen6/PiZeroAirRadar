@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import airports
+from .feeds import adsblol_limit
 from . import update
 from . import wifi as wifi_mod
 
@@ -86,8 +87,10 @@ def form_to_config(form, current):
         data["range_presets_km"] = presets
     except ValueError:
         errors["range_presets_km"] = "enter numbers separated by commas, e.g. 5, 10, 25, 50"
-    for key in ("range_km", "poll_seconds", "fps", "vector_seconds", "details_seconds", "trail_seconds"):
-        raw[key] = one(key)
+    data["adsblol_api_key"] = one("adsblol_api_key")
+    raw["adsblol_api_key"] = data["adsblol_api_key"]
+    for key in ("adsblol_daily_limit", "range_km", "poll_seconds", "fps", "vector_seconds", "details_seconds", "trail_seconds"):
+        raw[key] = one(key, fmt(current.get(key, "")))
         data[key] = raw[key]
     data["rotation"] = one("rotation", "0")
     data["update_channel"] = one("update_channel", current.get("update_channel", "release"))
@@ -316,7 +319,7 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
         f'<dt>{e(lbl)}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
         f'{e(str(status.get(k, "")))}</dd>' for k, lbl in (
             ("source", "SOURCE"), ("data_age", "LAST UPD"), ("aircraft", "TFC IN RNG"),
-            ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("uptime", "RUNNING")))
+            ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("budget", "ADSB.LOL 24H"), ("uptime", "RUNNING")))
     stats += (f'<dt>IP ADDR</dt><dd>{e(local_ip() or "none")}</dd>'
               f'<dt>MAC ADDR</dt><dd>{e(mac_address())}</dd>')
 
@@ -373,6 +376,17 @@ click the numbers), pick an airport, or use your position. Then press Save.</div
 <div class="field hint" style="justify-content:flex-end">{per_hour:.0f} REQ/H NORMAL<br>ADSB.FI LIMIT 1 REQ/S</div></div>
 <div class="hint">The backup is used while the source fails; the source is retried every 2 minutes.
 Changing the range never adds a request.</div>
+<div class="grid">
+<div class="field"><label for="adsblol_api_key">adsb.lol key (optional)</label>
+<input type="password" id="adsblol_api_key" name="adsblol_api_key" value="{val("adsblol_api_key", cfg["adsblol_api_key"])}"
+ autocomplete="off" placeholder="NONE">{err("adsblol_api_key")}</div>
+{number("adsblol_daily_limit", "adsb.lol limit", "100", " (/day)")}
+</div>
+<div class="hint">adsb.lol allows 500 requests a day without a key, 1,000 with a free key
+(<a href="https://www.adsb.lol/docs" target="_blank" rel="noopener">adsb.lol docs</a>), more when you feed it.
+Limit 0 = automatic (500, or 1,000 with a key). The radar uses at most 90% of it: at full speed for a short
+outage of the main source, then about one request every {86400 / max(1, int(adsblol_limit(cfg) * 0.9)) / 60:.0f} min.
+Status above shows what it has used.</div>
 </section>
 <section><h2>DISPLAY</h2>
 {toggle("trails", "TRAILS")}
@@ -563,7 +577,10 @@ class WebServer:
                     self._send(200, json.dumps(dict(update.last_status(), installed=update.version())),
                                "application/json")
                 elif url.path == "/config.json":
-                    self._send(200, json.dumps(server.current(), indent=2), "application/json")
+                    cfg = server.current()
+                    if cfg.get("adsblol_api_key"):
+                        cfg["adsblol_api_key"] = "(set, hidden)"
+                    self._send(200, json.dumps(cfg, indent=2), "application/json")
                 else:
                     self._send(404, "Not found", "text/plain")
 

@@ -10,6 +10,7 @@ import http.client
 import json
 import logging
 import math
+import os
 import random
 import threading
 import time
@@ -76,6 +77,125 @@ class ApiCounter:
 API = ApiCounter()
 
 
+class DailyBudget:
+    """Per-source daily request limits, kept across restarts.
+
+    adsb.lol allows 500 requests a day per IP without a key, 1,000 with a free
+    key (more for feeders); over that it answers 429 with Retry-After. We use
+    at most 90% of it: a burst at the normal poll rate covers a short outage
+    of the main source, after that requests are spread evenly over the day
+    (a token bucket), and never more than that in any 24 hours.
+    """
+
+    RESERVE = 0.9      # use at most this part of the daily limit
+    DAY = 86400.0
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.limits = {}       # source -> requests per day
+        self.state = {}        # source -> {"times": [...], "tokens": float, "t": float, "blocked": float}
+        self.path = None
+        self.saved_at = 0.0
+        self.dirty = False
+
+    def load(self, path):
+        self.path = path
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            with self.lock:
+                self.state = {k: v for k, v in data.items() if isinstance(v, dict)}
+        except (OSError, ValueError):
+            pass
+
+    def save(self, force=False):
+        now = time.time()
+        with self.lock:
+            if not self.path or not self.dirty or (not force and now - self.saved_at < 60):
+                return
+            data = json.dumps(self.state)
+            self.dirty = False
+            self.saved_at = now
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+            os.replace(tmp, self.path)
+        except OSError as e:
+            log.warning("Cannot save API budget to %s: %s", self.path, e)
+
+    def set_limit(self, source, per_day):
+        with self.lock:
+            if per_day:
+                self.limits[source] = int(per_day)
+            else:
+                self.limits.pop(source, None)
+
+    def _st(self, source, now):
+        st = self.state.setdefault(source, {"times": [], "tokens": None, "t": now, "blocked": 0.0})
+        st["times"] = [t for t in st["times"] if now - t < self.DAY]
+        cap = self._cap(source)
+        burst = self._burst(cap)
+        if st.get("tokens") is None:
+            st["tokens"] = float(burst)
+        st["tokens"] = min(float(burst), st["tokens"] + max(0.0, now - st.get("t", now)) * cap / self.DAY)
+        st["t"] = now
+        return st, cap
+
+    def _cap(self, source):
+        return max(1, int(self.limits[source] * self.RESERVE))
+
+    @staticmethod
+    def _burst(cap):
+        return max(1, min(60, cap // 8))
+
+    def wait(self, source, now=None):
+        """Seconds until the next request to source is allowed; 0 = now."""
+        now = time.time() if now is None else now
+        with self.lock:
+            if source not in self.limits:
+                return 0.0
+            st, cap = self._st(source, now)
+            waits = [st.get("blocked", 0.0) - now]
+            if len(st["times"]) >= cap:
+                waits.append(st["times"][len(st["times"]) - cap] + self.DAY - now)
+            if st["tokens"] < 1:
+                waits.append((1 - st["tokens"]) * self.DAY / cap)
+            return max(0.0, *waits)
+
+    def record(self, source, now=None, retry_after=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            if source not in self.limits:
+                return
+            st, _ = self._st(source, now)
+            st["times"].append(now)
+            st["tokens"] -= 1
+            if retry_after:
+                st["blocked"] = now + retry_after
+            self.dirty = True
+
+    def used(self, source, now=None):
+        """(requests in the last 24 h, our cap, the source's limit) or None without a limit."""
+        now = time.time() if now is None else now
+        with self.lock:
+            if source not in self.limits:
+                return None
+            st, cap = self._st(source, now)
+            return len(st["times"]), cap, self.limits[source]
+
+
+BUDGET = DailyBudget()
+ADSBLOL_FREE_PER_DAY = 500      # per IP, no key
+ADSBLOL_KEY_PER_DAY = 1000      # free "adhoc" key; feeders get more: set adsblol_daily_limit
+
+
+def adsblol_limit(cfg):
+    if cfg.get("adsblol_daily_limit"):
+        return int(cfg["adsblol_daily_limit"])
+    return ADSBLOL_KEY_PER_DAY if cfg.get("adsblol_api_key") else ADSBLOL_FREE_PER_DAY
+
+
 class Status:
     def __init__(self, label):
         self.label = label          # data credit shown on screen
@@ -136,19 +256,24 @@ class _Http:
     """One kept-alive HTTPS connection per host: a new TLS handshake every
     5 s costs a single-core Pi Zero noticeable CPU."""
 
-    def __init__(self, host, label):
+    def __init__(self, host, label, source=None, headers=None):
         self.host = host
         self.label = label
+        self.source = source
+        self.headers = headers or {}
         self.conn = None
 
     def get_json(self, path):
         ok = False
+        self.retry_after = None
         try:
             data = self._get_json(path)
             ok = True
             return data
         finally:
             API.record(self.label, ok)
+            if self.source:
+                BUDGET.record(self.source, retry_after=self.retry_after)
 
     def _get_json(self, path):
         for attempt in (1, 2):
@@ -159,6 +284,7 @@ class _Http:
                     "User-Agent": USER_AGENT,
                     "Accept": "application/json",
                     "Accept-Encoding": "gzip",
+                    **self.headers,
                 })
                 resp = self.conn.getresponse()
                 body = resp.read()
@@ -169,6 +295,11 @@ class _Http:
                 continue  # stale keep-alive connection: retry once on a fresh one
             if resp.getheader("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
+            if resp.status == 429:
+                try:
+                    self.retry_after = min(86400.0, float(resp.getheader("Retry-After") or 600))
+                except ValueError:
+                    self.retry_after = 600.0
             if resp.status != 200:
                 snippet = body[:80].decode("utf-8", "replace").strip()
                 raise RuntimeError(f"HTTP {resp.status} {snippet}")
@@ -195,7 +326,11 @@ class LiveFeed(_Feed):
         super().__init__(home, radius_km, SOURCES[order[0]][0])
         self.order = order
         self.poll_s = cfg["poll_seconds"]
-        self.http = {name: _Http(SOURCES[name][1], SOURCES[name][0]) for name in order}
+        key = cfg.get("adsblol_api_key") or ""
+        self.http = {name: _Http(SOURCES[name][1], SOURCES[name][0], name,
+                                 {"x-api-key": key} if name == "adsblol" and key else None)
+                     for name in order}
+        BUDGET.set_limit("adsblol", adsblol_limit(cfg))
         self.primary_failed_at = None
         self.record = open(record_path, "a", encoding="utf-8") if record_path else None
 
@@ -216,10 +351,18 @@ class LiveFeed(_Feed):
             started = API.last_cycle = time.monotonic()
             nm = max(1, math.ceil(self.radius_km * FETCH_FACTOR / KM_PER_NM))
             errors = []
+            skipped = []    # sources left out to save their daily budget
+            got = False
             for name in self._try_order():
                 if API.last is not None and not self._wait_until(API.last + MIN_GAP_S):
+                    BUDGET.save(force=True)
                     return
                 label, _, template = SOURCES[name]
+                wait = BUDGET.wait(name)
+                if wait > 0:   # saving the daily budget: not even a request
+                    n, cap, _ = BUDGET.used(name)
+                    skipped.append(f"{label}: saving daily budget ({n}/{cap} used), next in {fmt_wait(wait)}")
+                    continue
                 path = template.format(lat=self.home.lat, lon=self.home.lon, nm=nm)
                 try:
                     data = self.http[name].get_json(path)
@@ -234,13 +377,20 @@ class LiveFeed(_Feed):
                 if self.record:
                     self.record.write(json.dumps({"t": time.time(), "data": data}) + "\n")
                     self.record.flush()
+                got = True
                 break
             if errors:
-                log.warning("Fetch failed: %s", "; ".join(errors))
-                if len(errors) == len(self.order):
-                    self._fail(errors[0])
+                log.warning("Fetch failed: %s", "; ".join(errors + skipped))
+            if not got and (errors or skipped):
+                self._fail((errors + skipped)[0] if errors else skipped[0])
+            BUDGET.save()
             if not self._sleep(max(0.5, self.poll_s - (time.monotonic() - started))):
                 break
+        BUDGET.save(force=True)
+
+
+def fmt_wait(s):
+    return f"{int(s)} s" if s < 120 else (f"{int(s // 60)} min" if s < 7200 else f"{s / 3600:.1f} h")
 
 
 class ReplayFeed(_Feed):

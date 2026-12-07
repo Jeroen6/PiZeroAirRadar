@@ -12,6 +12,8 @@
   "source": "adsbfi",
   "fallback_source": "adsblol",
   "poll_seconds": 5,
+  "adsblol_api_key": "",
+  "adsblol_daily_limit": 0,
   "show_ground": false,
   "vector_seconds": 30,
   "trails": true,
