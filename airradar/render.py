@@ -1,0 +1,367 @@
+"""Radar drawing with pygame.
+
+The grid, rings and labels are drawn once per range into a background surface.
+Each frame only the regions that held moving things last frame are restored
+from it, and the returned dirty rectangles tell the display which parts of the
+screen changed. Nothing here loops over pixels in Python.
+"""
+import math
+
+import pygame
+
+W = H = 480
+CX = CY = 240
+SCREEN = pygame.Rect(0, 0, W, H)
+R_FACE = 239      # visible round face
+R_RING = 212      # outer range ring = configured range
+R_COMPASS = 230   # N/E/S/W letters
+RIM_FACTOR = 1.5  # aircraft out to 1.5x range show as a dot on the rim
+TAG_LIMIT = R_FACE - 4
+
+C = {
+    "outside": (0, 0, 0),
+    "face": (5, 13, 32),
+    "ring": (30, 165, 80),
+    "ring_dim": (18, 95, 50),
+    "spoke": (12, 48, 34),
+    "label": (110, 160, 130),
+    "north": (255, 205, 60),
+    "compass": (170, 200, 185),
+    "plane": (255, 72, 60),
+    "plane_still": (255, 150, 140),
+    "vector": (225, 70, 225),
+    "tag": (225, 235, 245),
+    "tag2": (130, 195, 160),
+    "rim": (255, 150, 40),
+    "select": (255, 255, 255),
+    "panel": (9, 22, 50),
+    "panel_edge": (70, 150, 230),
+    "panel_text": (215, 228, 240),
+    "warn": (255, 195, 70),
+    "dim": (120, 145, 165),
+}
+
+
+def fmt_km(v):
+    return f"{v:g}" if v >= 1 else f"{v:.1f}"
+
+
+class Text:
+    """Font and rendered-text cache (font.render is the slow part)."""
+
+    def __init__(self):
+        pygame.font.init()
+        self.fonts = {}
+        self.cache = {}
+
+    def font(self, size):
+        f = self.fonts.get(size)
+        if f is None:
+            f = self.fonts[size] = pygame.font.Font(None, size)
+        return f
+
+    def render(self, text, size, color):
+        key = (text, size, color)
+        s = self.cache.get(key)
+        if s is None:
+            if len(self.cache) > 600:
+                self.cache.clear()
+            s = self.cache[key] = self.font(size).render(text, True, color)
+        return s
+
+
+def polar(r, deg):
+    a = math.radians(deg)
+    return CX + r * math.sin(a), CY - r * math.cos(a)
+
+
+class Renderer:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.text = Text()
+        self.frame = pygame.Surface((W, H))
+        self.bg = None
+        self.bg_cache = {}
+        self.range_km = None
+        self.prev_rects = []
+        self.full = True
+        self.tag_pref = {}       # hex -> preferred tag position, keeps tags from hopping
+        self.tag_cache = {}
+        self.hits = []           # (hex, x, y, tag rect) of what was drawn last frame
+        self.selected = None
+        self.selected_until = 0.0
+        self.panel_rect = None
+        self._panel = (None, 0.0, None)  # (surface, built at, hex)
+        self.toast_until = 0.0
+        self.show_fps = False
+        self.fps_line = ""
+
+    # --- background ---------------------------------------------------------
+    def set_range(self, km, now=None, toast=True):
+        self.range_km = km
+        self.bg = self.bg_cache.get(km)
+        if self.bg is None:
+            self.bg = self.bg_cache[km] = self._background(km)
+        self.full = True
+        if toast and now is not None:
+            self.toast_until = now + 1.5
+
+    def _background(self, km):
+        bg = pygame.Surface((W, H))
+        bg.fill(C["outside"])
+        pygame.draw.circle(bg, C["face"], (CX, CY), R_FACE)
+        for deg in range(0, 360, 30):
+            pygame.draw.aaline(bg, C["spoke"], polar(10, deg), polar(R_RING, deg))
+        for k in (1, 2, 3, 4):
+            r = round(R_RING * k / 4)
+            pygame.draw.circle(bg, C["ring"] if k == 4 else C["ring_dim"], (CX, CY), r, 2 if k == 4 else 1)
+        for deg in range(0, 360, 10):
+            if deg % 90:
+                pygame.draw.aaline(bg, C["ring"], polar(R_RING + 1, deg),
+                                   polar(R_RING + (8 if deg % 30 == 0 else 4), deg))
+        for deg, letter in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
+            s = self.text.render(letter, 26, C["north"] if letter == "N" else C["compass"])
+            bg.blit(s, s.get_rect(center=polar(R_COMPASS - (2 if deg in (0, 180) else 0), deg)))
+        for k in (1, 2, 3, 4):
+            r = R_RING * k / 4
+            label = fmt_km(km * k / 4) + (" km" if k == 4 else "")
+            s = self.text.render(label, 17, C["label"])
+            bg.blit(s, (CX + r - s.get_width() - 3, CY - s.get_height()))
+        pygame.draw.line(bg, C["ring"], (CX - 4, CY), (CX + 4, CY))
+        pygame.draw.line(bg, C["ring"], (CX, CY - 4), (CX, CY + 4))
+        return bg
+
+    # --- per frame ----------------------------------------------------------
+    def draw(self, now, aircraft, status, poll_s):
+        """Draw one frame into self.frame; return the list of changed rects."""
+        frame = self.frame
+        if self.full:
+            frame.blit(self.bg, (0, 0))
+        else:
+            for r in self.prev_rects:
+                frame.blit(self.bg, r, r)
+        rects = []
+        add = rects.append
+        cfg = self.cfg
+        km = self.range_km
+        ppk = R_RING / km
+        show_ground = cfg["show_ground"]
+        vec_s = cfg["vector_seconds"]
+
+        inside, rim = [], []
+        for a in aircraft:
+            a.update(now)
+            if a.ground and not show_ground:
+                continue
+            if a.dist <= km:
+                inside.append(a)
+            elif a.dist <= km * RIM_FACTOR:
+                rim.append(a)
+        inside.sort(key=lambda a: a.dist)
+
+        for a in rim:
+            x, y = polar(R_RING, a.bearing)
+            add(pygame.draw.circle(frame, C["rim"], (round(x), round(y)), 4))
+
+        pos = {}
+        for a in inside:
+            sx, sy = CX + a.x * ppk, CY - a.y * ppk
+            pos[a.hex] = (sx, sy)
+            if vec_s and (a.vx or a.vy):
+                end = (sx + a.vx * vec_s * ppk, sy - a.vy * vec_s * ppk)
+                add(pygame.draw.aaline(frame, C["vector"], (sx, sy), end))
+
+        obstacles = [pygame.Rect(round(x) - 9, round(y) - 9, 18, 18) for x, y in pos.values()]
+        placed = []
+        hits = []
+        for a in inside:
+            sx, sy = pos[a.hex]
+            add(self._symbol(frame, a, sx, sy))
+            tag = self._tag_surface(a)
+            r = self._place_tag(a.hex, sx, sy, tag.get_size(), obstacles, placed)
+            if r is not None:  # no free spot: symbol only (tap it for details)
+                placed.append(r)
+                frame.blit(tag, r)
+                add(r)
+            hits.append((a.hex, sx, sy, r))
+        self.hits = hits
+
+        # Details of a tapped aircraft.
+        self.panel_rect = None
+        if self.selected:
+            sel = next((a for a in inside if a.hex == self.selected), None)
+            if sel is None or now > self.selected_until:
+                self.selected = None
+            else:
+                sx, sy = pos[sel.hex]
+                add(pygame.draw.circle(frame, C["select"], (round(sx), round(sy)), 15, 2))
+                add(self._details(frame, sel, sy, now))
+
+        # Status: no data / connecting / empty sky.
+        age = status.age(now)
+        stale_after = max(20.0, 3 * poll_s)
+        if age is None or age > stale_after:
+            if age is None and not status.error:
+                lines = [(f"Connecting to {status.label}...", 24, C["warn"])]
+            else:
+                head = "No data" if age is None else f"No new data for {int(age)} s"
+                lines = [(head, 30, C["warn"])]
+                if status.error:
+                    err = status.error if len(status.error) <= 44 else status.error[:41] + "..."
+                    lines.append((err, 17, C["dim"]))
+                lines.append(("Retrying automatically", 17, C["dim"]))
+            add(self._message(frame, lines, CY + 60))
+        elif not inside:
+            s = self.text.render(f"No aircraft within {fmt_km(km)} km", 20, C["dim"])
+            r = s.get_rect(center=(CX, CY + 60))
+            frame.blit(s, r)
+            add(r)
+
+        # Footer: data credit (required by adsb.fi's terms) and aircraft count.
+        s = self.text.render(f"{status.label}  ·  {len(inside)}", 17, C["dim"])
+        r = s.get_rect(center=(CX, H - 34))
+        frame.blit(s, r)
+        add(r)
+
+        if now < self.toast_until:
+            add(self._message(frame, [(f"{fmt_km(km)} km", 60, C["tag"])], CY))
+        if self.show_fps and self.fps_line:
+            s = self.text.render(self.fps_line, 17, C["dim"])
+            r = s.get_rect(center=(CX, 52))
+            frame.blit(s, r)
+            add(r)
+
+        # Antialiased edges can reach a pixel past the rect pygame reports.
+        rects = [r.inflate(4, 4).clip(SCREEN) for r in rects]
+        if self.full:
+            dirty = [SCREEN.copy()]
+            self.full = False
+        else:
+            dirty = self.prev_rects + rects
+        self.prev_rects = rects
+        return dirty
+
+    def _symbol(self, frame, a, sx, sy):
+        if a.track is None or not (a.vx or a.vy):
+            color = C["plane_still"] if a.track is None else C["plane"]
+            return pygame.draw.circle(frame, color, (round(sx), round(sy)), 4)
+        t = math.radians(a.track)
+        dx, dy = math.sin(t), -math.cos(t)
+        pts = [(sx + dx * 9, sy + dy * 9),
+               (sx - dx * 6 - dy * 5, sy - dy * 6 + dx * 5),
+               (sx - dx * 3, sy - dy * 3),
+               (sx - dx * 6 + dy * 5, sy - dy * 6 - dx * 5)]
+        r = pygame.draw.polygon(frame, C["plane"], pts)
+        pygame.draw.aalines(frame, C["plane"], True, pts)
+        return r.inflate(2, 2)
+
+    def _tag_surface(self, a):
+        alt = "GND" if a.ground else ("" if a.alt_m is None else f"{round(a.alt_m, -1):.0f} m")
+        line2 = " ".join(p for p in (a.type, alt) if p)
+        key = (a.label(), line2)
+        s = self.tag_cache.get(key)
+        if s is None:
+            if len(self.tag_cache) > 300:
+                self.tag_cache.clear()
+            l1 = self.text.render(key[0], 18, C["tag"])
+            l2 = self.text.render(line2, 16, C["tag2"]) if line2 else None
+            w = max(l1.get_width(), l2.get_width() if l2 else 0)
+            h = l1.get_height() + (l2.get_height() - 2 if l2 else 0)
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            s.blit(l1, (0, 0))
+            if l2:
+                s.blit(l2, (0, l1.get_height() - 2))
+            self.tag_cache[key] = s
+        return s
+
+    def _place_tag(self, hexid, sx, sy, size, obstacles, placed):
+        w, h = size
+        x, y = round(sx), round(sy)
+        candidates = [(x + 11, y - h + 2), (x + 11, y - 2), (x - 11 - w, y - h + 2),
+                      (x - 11 - w, y - 2), (x - w // 2, y - 12 - h), (x - w // 2, y + 12)]
+        own = pygame.Rect(x - 9, y - 9, 18, 18)
+        pref = self.tag_pref.get(hexid, 0)
+        order = [pref] + [i for i in range(len(candidates)) if i != pref]
+        for i in order:
+            r = pygame.Rect(candidates[i], size)
+            corners = (r.topleft, r.topright, r.bottomleft, r.bottomright)
+            if any(math.hypot(px - CX, py - CY) > TAG_LIMIT for px, py in corners):
+                continue
+            if r.collidelist(placed) != -1:
+                continue
+            if any(o != own and r.colliderect(o) for o in obstacles):
+                continue
+            self.tag_pref[hexid] = i
+            return r
+        return None
+
+    def _message(self, frame, lines, cy):
+        surfs = [self.text.render(t, size, col) for t, size, col in lines]
+        w = max(s.get_width() for s in surfs) + 24
+        h = sum(s.get_height() for s in surfs) + 14
+        box = pygame.Rect(0, 0, w, h)
+        box.center = (CX, cy)
+        pygame.draw.rect(frame, C["panel"], box, border_radius=10)
+        pygame.draw.rect(frame, C["panel_edge"], box, 1, border_radius=10)
+        y = box.top + 7
+        for s in surfs:
+            frame.blit(s, s.get_rect(midtop=(CX, y)))
+            y += s.get_height()
+        return box
+
+    def _details(self, frame, a, sy, now):
+        surf, built, hexid = self._panel
+        if surf is None or hexid != a.hex or now - built > 0.5:
+            surf = self._build_panel(a)
+            self._panel = (surf, now, a.hex)
+        r = surf.get_rect(centerx=CX, top=62 if sy > CY else 288)
+        frame.blit(surf, r)
+        self.panel_rect = r
+        return r
+
+    def _build_panel(self, a):
+        w, h = 284, 132
+        s = pygame.Surface((w, h))
+        s.fill(C["outside"])
+        pygame.draw.rect(s, C["panel"], s.get_rect(), border_radius=12)
+        pygame.draw.rect(s, C["panel_edge"], s.get_rect(), 2, border_radius=12)
+        t = self.text
+        title = t.render(a.label(), 30, C["tag"])
+        s.blit(title, (14, 8))
+        kind = " ".join(p for p in (a.reg if a.reg != a.label() else "", a.desc or a.type) if p)
+        alt = "on ground" if a.ground else ("alt ?" if a.alt_m is None else f"{a.alt_m:,.0f} m".replace(",", " "))
+        vs = "" if a.vrate_ms is None or a.ground else f"   {a.vrate_ms:+.1f} m/s"
+        spd = "speed ?" if a.speed_kmh is None else f"{a.speed_kmh:.0f} km/h"
+        trk = "" if a.track is None else f"   track {a.track:03.0f}°"
+        lines = [
+            kind[:34],
+            alt + vs,
+            spd + trk,
+            f"{a.dist:.1f} km at {a.bearing:03.0f}°" + (f"   sq {a.squawk}" if a.squawk else ""),
+        ]
+        y = 36
+        for line in lines:
+            if line:
+                txt = t.render(line, 20, C["panel_text"])
+                s.blit(txt, (14, y))
+            y += 22
+        s.set_colorkey(C["outside"])
+        return s
+
+    # --- touch --------------------------------------------------------------
+    def hit(self, x, y):
+        """Return the hex of the aircraft at (x, y), or None."""
+        best, best_d = None, 30.0
+        for hexid, sx, sy, tag in self.hits:
+            d = math.hypot(sx - x, sy - y)
+            if d < best_d or (best is None and tag is not None and tag.collidepoint(x, y)):
+                best, best_d = hexid, min(d, best_d)
+        return best
+
+    def select(self, hexid, now):
+        self.selected = hexid
+        self.selected_until = now + self.cfg["details_seconds"]
+        self._panel = (None, 0.0, None)
+
+    def tap_on_panel(self, x, y):
+        return self.panel_rect is not None and self.panel_rect.collidepoint(x, y)

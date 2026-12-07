@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # PiZeroAirRadar installer.
 #
-# Milestone 1: bring up the Pimoroni HyperPixel 2.1 Round (display + touch)
-# on a Raspberry Pi Zero W running Raspberry Pi OS Lite 32-bit (Bookworm).
+# 1. Brings up the Pimoroni HyperPixel 2.1 Round (display + touch) on a
+#    Raspberry Pi Zero W running Raspberry Pi OS Lite 32-bit (Bookworm).
+# 2. Installs the radar app (airradar.service) and its config file.
 #
 # The display runs on the legacy firmware DPI path (no vc4 KMS), because the
 # kernel KMS driver for the Round has no touch support. Touch then shows up as
 # a normal evdev device ("generic ft5x06") through the i2c-gpio bus in the
 # Pimoroni overlay.
 #
-# Usage:  sudo bash install.sh [--yes] [--reboot] [--force]
-#   --yes     do not ask before changing config.txt
-#   --reboot  reboot when done
-#   --force   continue even if pre-flight checks fail
+# Usage:  sudo bash install.sh [--yes] [--reboot] [--force] [--app-only]
+#   --yes       do not ask before changing config.txt
+#   --reboot    reboot when done
+#   --force     continue even if pre-flight checks fail
+#   --app-only  only (re)install the radar app; leave the display setup alone
 #
 # Safe to run more than once. Undo with: sudo bash uninstall.sh
 
@@ -24,6 +26,8 @@ VENDOR_DIR="$PREFIX/vendor/hyperpixel2r"
 PIMORONI_REPO="https://github.com/pimoroni/hyperpixel2r"
 # Pinned so a change upstream cannot silently break the install.
 PIMORONI_COMMIT="2af6cafbdaf4a8e44509ae45517a373f488adc02"
+APP_DIR="$PREFIX/app"
+ETC_DIR="/etc/pizeroairradar"
 
 MARK_BEGIN="# >>> PiZeroAirRadar display (managed by install.sh, do not edit) >>>"
 MARK_END="# <<< PiZeroAirRadar display <<<"
@@ -32,12 +36,14 @@ DISABLED_TAG="#airradar-disabled# "
 ASSUME_YES=0
 DO_REBOOT=0
 FORCE=0
+APP_ONLY=0
 for arg in "$@"; do
     case "$arg" in
         --yes|-y) ASSUME_YES=1 ;;
         --reboot) DO_REBOOT=1 ;;
         --force) FORCE=1 ;;
-        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        --app-only) APP_ONLY=1 ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -49,6 +55,7 @@ die()   { printf '\033[31mERR\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "Run as root: sudo bash install.sh"
 
+install_display() {
 # --- Locate boot partition -------------------------------------------------
 if [ -f /boot/firmware/config.txt ]; then
     BOOT_DIR=/boot/firmware
@@ -92,10 +99,11 @@ fi
 if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
     echo
     echo "This will:"
-    echo "  - install packages (git, device-tree-compiler, python3-rpi.gpio, evtest)"
+    echo "  - install packages (git, device-tree-compiler, python3-rpi.gpio, evtest, python3-pygame)"
     echo "  - remove python3-rpi-lgpio if present (it conflicts with RPi.GPIO)"
     echo "  - build and install the HyperPixel 2.1 Round overlay"
     echo "  - disable vc4 KMS, SPI and I2C in $CONFIG (a backup is made)"
+    echo "  - install the radar app as airradar.service (and turn off the console login on tty1)"
     echo
     read -r -p "Continue? [y/N] " answer
     case "$answer" in y|Y|yes|YES) ;; *) die "Aborted." ;; esac
@@ -186,12 +194,71 @@ install -m 755 "$REPO_DIR/tools/airradar-check" /usr/local/bin/airradar-check
 install -m 755 "$REPO_DIR/tools/airradar-testpattern.py" /usr/local/bin/airradar-testpattern
 install -m 755 "$REPO_DIR/tools/airradar-touchtest.py" /usr/local/bin/airradar-touchtest
 ok "airradar-check, airradar-testpattern, airradar-touchtest"
+}
+
+# --- Radar app -------------------------------------------------------------------
+install_app() {
+    info "Installing the radar app"
+    if ! dpkg -s python3-pygame >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        [ "$APP_ONLY" -eq 1 ] && apt-get update -qq
+        apt-get install -y -qq python3-pygame
+    fi
+    ok "python3-pygame $(dpkg-query -W -f='${Version}' python3-pygame)"
+
+    mkdir -p "$APP_DIR"
+    rm -rf "$APP_DIR/airradar"
+    cp -r "$REPO_DIR/airradar" "$APP_DIR/airradar"
+    find "$APP_DIR" -name __pycache__ -type d -prune -exec rm -rf {} +
+    mkdir -p "$PREFIX/samples"
+    cp "$REPO_DIR"/samples/*.json "$PREFIX/samples/" 2>/dev/null || true
+    cat > /usr/local/bin/airradar <<'EOF2'
+#!/bin/sh
+# Run the radar app by hand. Stop the service first: sudo systemctl stop airradar
+PYTHONPATH=/opt/pizeroairradar/app PYTHONDONTWRITEBYTECODE=1 exec /usr/bin/python3 -m airradar "$@"
+EOF2
+    chmod 755 /usr/local/bin/airradar
+    ok "App in $APP_DIR, command: airradar"
+
+    mkdir -p "$ETC_DIR"
+    if [ ! -f "$ETC_DIR/config.json" ]; then
+        install -m 644 "$REPO_DIR/config.example.json" "$ETC_DIR/config.json"
+        warn "New config $ETC_DIR/config.json: set your latitude/longitude there (default is Amsterdam)."
+    else
+        ok "Kept existing $ETC_DIR/config.json"
+    fi
+
+    install -m 644 "$REPO_DIR/system/airradar.service" /etc/systemd/system/airradar.service
+    systemctl daemon-reload
+    systemctl enable -q airradar.service
+    # The login prompt on the round screen is not needed (SSH still works) and
+    # would fight the radar for the framebuffer.
+    systemctl disable -q --now getty@tty1.service 2>/dev/null || true
+    if [ -e /dev/fb0 ] && grep -qx '480,480' /sys/class/graphics/fb0/virtual_size 2>/dev/null; then
+        systemctl restart airradar.service
+        ok "airradar.service enabled and (re)started"
+    else
+        ok "airradar.service enabled; it starts after the power cycle"
+    fi
+}
+
+if [ "$APP_ONLY" -eq 1 ]; then
+    install_app
+    echo
+    info "Done. Logs: journalctl -u airradar -f"
+    exit 0
+fi
+
+install_display
+install_app
 
 echo
 info "Done. Next steps:"
-echo "  1. Power-cycle the Pi (unplug for 10 s). A warm reboot can leave the panel black."
-echo "  2. Log in again over SSH and run:  airradar-check"
-echo "  3. Then:  sudo airradar-testpattern   and   sudo airradar-touchtest"
+echo "  1. Set your home location:  sudo nano $ETC_DIR/config.json"
+echo "  2. Power-cycle the Pi (unplug for 10 s). A warm reboot can leave the panel black."
+echo "     The radar starts by itself. Logs: journalctl -u airradar -f"
+echo "  3. Display trouble? Stop the radar (sudo systemctl stop airradar) and run airradar-check,"
+echo "     sudo airradar-testpattern and sudo airradar-touchtest."
 
 if [ "$DO_REBOOT" -eq 1 ]; then
     info "Rebooting"

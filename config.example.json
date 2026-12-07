@@ -1,0 +1,17 @@
+{
+  "_help": "Copied to /etc/pizeroairradar/config.json by install.sh. Edit that copy, then: sudo systemctl restart airradar",
+  "latitude": 52.3676,
+  "longitude": 4.9041,
+  "range_km": 10,
+  "range_presets_km": [5, 10, 25, 50],
+  "source": "adsbfi",
+  "fallback_source": "adsblol",
+  "poll_seconds": 5,
+  "show_ground": false,
+  "vector_seconds": 30,
+  "fps": 10,
+  "details_seconds": 10,
+  "touch_swap_xy": false,
+  "touch_invert_x": false,
+  "touch_invert_y": false
+}

@@ -1,0 +1,19 @@
+# Installed by PiZeroAirRadar install.sh
+[Unit]
+Description=PiZeroAirRadar radar display
+After=hyperpixel2r-init.service
+Wants=hyperpixel2r-init.service
+
+[Service]
+Type=simple
+# Root for /dev/fb0, the touch device and switching the console to graphics mode.
+Environment=PYTHONPATH=/opt/pizeroairradar/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m airradar
+Restart=always
+RestartSec=5
+StateDirectory=pizeroairradar
+Nice=-5
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

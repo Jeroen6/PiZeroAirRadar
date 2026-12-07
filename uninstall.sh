@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Undo install.sh: remove the display block from config.txt, restore lines it
-# disabled, and remove the service, overlay and tools. Packages are left installed.
+# disabled, and remove the radar app, services, overlay and tools. Packages and
+# /etc/pizeroairradar/config.json are left in place.
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo bash uninstall.sh" >&2; exit 1; }
 
@@ -8,6 +9,11 @@ if [ -f /boot/firmware/config.txt ]; then BOOT_DIR=/boot/firmware; else BOOT_DIR
 CONFIG="$BOOT_DIR/config.txt"
 MARK_BEGIN="# >>> PiZeroAirRadar display (managed by install.sh, do not edit) >>>"
 MARK_END="# <<< PiZeroAirRadar display <<<"
+
+systemctl disable -q --now airradar.service 2>/dev/null || true
+rm -f /etc/systemd/system/airradar.service /usr/local/bin/airradar
+rm -rf /opt/pizeroairradar/app /opt/pizeroairradar/samples /var/lib/pizeroairradar
+systemctl enable -q getty@tty1.service 2>/dev/null || true
 
 cp "$CONFIG" "$CONFIG.airradar-uninstall-$(date +%Y%m%d-%H%M%S)"
 sed -i "/^${MARK_BEGIN//\//\\/}\$/,/^${MARK_END//\//\\/}\$/d" "$CONFIG"

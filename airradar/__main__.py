@@ -1,0 +1,206 @@
+"""PiZeroAirRadar main loop.
+
+On the Pi (run by airradar.service):   python3 -m airradar
+On a PC, in a 480x480 window:          py -m airradar --desktop
+Synthetic traffic, measure frame rate: python3 -m airradar --demo 30 --benchmark 30
+"""
+import argparse
+import logging
+import os
+import signal
+import sys
+import time
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame  # noqa: E402
+
+from . import __version__  # noqa: E402
+from .config import State, default_config_path, default_state_path, load_config  # noqa: E402
+from .display import merge_bands  # noqa: E402
+from .feeds import DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
+from .render import Renderer  # noqa: E402
+from .traffic import Home  # noqa: E402
+
+log = logging.getLogger("airradar")
+STATS_EVERY_S = 60.0
+DROP_STALE_S = 90.0  # stop showing aircraft when the data is this old
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="airradar", description="Round radar display of nearby aircraft.")
+    p.add_argument("--config", help="config JSON (default: /etc/pizeroairradar/config.json or ./config.json)")
+    p.add_argument("--state", help="where the chosen range is saved")
+    out = p.add_mutually_exclusive_group()
+    out.add_argument("--desktop", action="store_true", help="show in a window (default on Windows and macOS)")
+    out.add_argument("--headless", action="store_true", help="draw without showing anything (benchmarks)")
+    p.add_argument("--fb", default="/dev/fb0", help="framebuffer device (default /dev/fb0)")
+    src = p.add_mutually_exclusive_group()
+    src.add_argument("--demo", type=int, metavar="N", help="N synthetic aircraft instead of live data")
+    src.add_argument("--replay", metavar="FILE", help="play a saved API response (.json) or recording (.jsonl)")
+    p.add_argument("--record", metavar="FILE", help="also save every live response to FILE (.jsonl)")
+    p.add_argument("--lat", type=float, help="override home latitude")
+    p.add_argument("--lon", type=float, help="override home longitude")
+    p.add_argument("--range", type=float, dest="range_km", help="start at this range in km")
+    p.add_argument("--show-fps", action="store_true", help="show frame rate on screen (F toggles on desktop)")
+    p.add_argument("--benchmark", type=float, metavar="SECONDS",
+                   help="draw as fast as possible for SECONDS, print frame times, exit")
+    p.add_argument("-v", "--verbose", action="store_true")
+    return p.parse_args(argv)
+
+
+class Stats:
+    def __init__(self):
+        self.reset(time.monotonic())
+
+    def reset(self, now):
+        self.t0 = now
+        self.frames = 0
+        self.work = 0.0
+        self.worst = 0.0
+        self.rows = 0
+
+    def add(self, work_s, dirty):
+        self.frames += 1
+        self.work += work_s
+        self.worst = max(self.worst, work_s)
+        self.rows += sum(b - t for t, b in merge_bands(dirty, 480))
+
+    def line(self, now):
+        el = max(now - self.t0, 1e-6)
+        n = max(self.frames, 1)
+        return (f"{self.frames / el:.1f} fps, frame {1000 * self.work / n:.1f} ms avg "
+                f"/ {1000 * self.worst:.1f} max, {self.rows / n / 4.8:.0f}% of rows copied")
+
+
+def make_display(args):
+    if args.headless:
+        from .display import HeadlessDisplay
+        return HeadlessDisplay()
+    if args.desktop or sys.platform in ("win32", "darwin"):
+        from .display import WindowDisplay
+        return WindowDisplay()
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    from .display import FramebufferDisplay
+    from .touch import Touch
+    cfg = args.cfg
+    touch = Touch(swap_xy=cfg["touch_swap_xy"], invert_x=cfg["touch_invert_x"],
+                  invert_y=cfg["touch_invert_y"])
+    return FramebufferDisplay(args.fb, touch=touch)
+
+
+def next_range(presets, current):
+    bigger = [p for p in presets if p > current + 1e-6]
+    return bigger[0] if bigger else presets[0]
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(levelname)s %(name)s: %(message)s")
+    log.info("PiZeroAirRadar %s", __version__)
+    cfg = args.cfg = load_config(args.config or default_config_path())
+    if args.lat is not None:
+        cfg["latitude"] = args.lat
+    if args.lon is not None:
+        cfg["longitude"] = args.lon
+    state = State(args.state or default_state_path())
+    presets = cfg["range_presets_km"]
+    range_km = args.range_km or state.get("range_km") or cfg["range_km"]
+    home = Home(cfg["latitude"], cfg["longitude"])
+    log.info("Home %.4f, %.4f; range %g km; presets %s", home.lat, home.lon, range_km, presets)
+
+    if args.headless:
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    display = make_display(args)
+    renderer = Renderer(cfg)
+    renderer.show_fps = args.show_fps or bool(args.benchmark)
+    renderer.set_range(range_km, toast=False)
+
+    if args.demo is not None:
+        feed = DemoFeed(home, range_km, args.demo, poll_s=cfg["poll_seconds"])
+    elif args.replay:
+        feed = ReplayFeed(home, range_km, args.replay)
+    else:
+        feed = LiveFeed(home, range_km, cfg, record_path=args.record)
+    feed.start()
+
+    running = [True]
+
+    def stop(*_):
+        running[0] = False
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    frame_s = 1.0 / cfg["fps"]
+    stats = Stats()
+    fps_stats = Stats()
+    last_version = -1
+    aircraft = []
+    started = time.monotonic()
+    next_frame = started
+    try:
+        while running[0]:
+            t0 = time.monotonic()
+            for ev in display.poll():
+                if ev[0] == "quit":
+                    running[0] = False
+                elif ev[0] == "fps":
+                    renderer.show_fps = not renderer.show_fps
+                    renderer.full = True
+                elif ev[0] in ("tap", "range"):
+                    hexid = None
+                    if ev[0] == "tap":
+                        if renderer.tap_on_panel(ev[1], ev[2]):
+                            renderer.selected = None
+                            continue
+                        hexid = renderer.hit(ev[1], ev[2])
+                    if hexid:
+                        renderer.select(hexid, t0)
+                    else:
+                        range_km = next_range(presets, range_km)
+                        renderer.set_range(range_km, t0)
+                        feed.set_radius_km(range_km)
+                        state.set("range_km", range_km)
+                        log.info("Range %g km", range_km)
+
+            version, latest = feed.get()
+            if version != last_version:
+                last_version, aircraft = version, latest
+            age = feed.status.age(t0)
+            shown = aircraft if age is not None and age < DROP_STALE_S else []
+
+            dirty = renderer.draw(t0, shown, feed.status, cfg["poll_seconds"])
+            display.present(renderer.frame, dirty)
+            t1 = time.monotonic()
+            stats.add(t1 - t0, dirty)
+            fps_stats.add(t1 - t0, dirty)
+
+            if t1 - fps_stats.t0 >= 2.0:
+                el = t1 - fps_stats.t0
+                renderer.fps_line = (f"{fps_stats.frames / el:.1f} fps  "
+                                     f"{1000 * fps_stats.work / max(fps_stats.frames, 1):.0f} ms")
+                fps_stats.reset(t1)
+            if args.benchmark:
+                if t1 - started >= args.benchmark:
+                    print(f"Benchmark ({len(shown)} aircraft from {feed.status.label}): {stats.line(t1)}")
+                    break
+                continue
+            if t1 - stats.t0 >= STATS_EVERY_S:
+                log.info("%s; %d aircraft; source %s", stats.line(t1), len(shown), feed.status.label)
+                stats.reset(t1)
+            next_frame += frame_s
+            delay = next_frame - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                next_frame = time.monotonic()  # running late: don't try to catch up
+    finally:
+        feed.stop()
+        display.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
