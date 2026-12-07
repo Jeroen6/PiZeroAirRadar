@@ -149,25 +149,26 @@ class WifiManager(threading.Thread):
         if self.mode == "setup":
             qr = wifi_qr(AP_SSID, self.password)
             if qr:
-                lines = [("Wi-Fi setup", 30, "title"),
+                lines = [("WI-FI SETUP", 22, "title"),
                          (qr, 6, "qr"),
-                         ("Scan to join, or join Wi-Fi", 18, "text"),
-                         (f"{AP_SSID}  \u00b7  {self.password}", 22, "strong"),
-                         (f"Setup page opens, or go to http://{AP_IP}", 17, "text")]
+                         ("SCAN TO JOIN, OR ENTER", 13, "dim"),
+                         (("SSID", AP_SSID), 17, "pair"),
+                         (("PSK", self.password), 17, "pair"),
+                         (f"THEN OPEN HTTP://{AP_IP}", 13, "text")]
             else:
-                lines = [("Wi-Fi setup", 34, "title"),
-                         ("1. On your phone, join Wi-Fi", 20, "text"),
-                         (AP_SSID, 28, "strong"),
-                         (f"password  {self.password}", 26, "strong"),
-                         ("2. The setup page opens, or go to", 20, "text"),
-                         (f"http://{AP_IP}", 24, "strong")]
+                lines = [("WI-FI SETUP", 26, "title"),
+                         ("ON YOUR PHONE, JOIN WI-FI", 15, "dim"),
+                         (("SSID", AP_SSID), 21, "pair"),
+                         (("PSK", self.password), 21, "pair"),
+                         ("THE SETUP PAGE OPENS, OR GO TO", 15, "dim"),
+                         (f"HTTP://{AP_IP}", 19, "text")]
             if self.message:
-                lines.append((self.message, 17, "warn"))
-            lines.append(("Tap the screen to cancel", 16, "dim"))
+                lines.append((self.message, 13, "warn"))
+            lines.append(("TAP SCREEN TO CANCEL", 12, "dim"))
             return lines
         if self.mode == "joining":
-            return [("Wi-Fi setup", 34, "title"), (self.message, 22, "text"),
-                    ("This can take half a minute", 17, "dim")]
+            return [("WI-FI SETUP", 26, "title"), (self.message, 16, "text"),
+                    ("THIS CAN TAKE HALF A MINUTE", 13, "dim")]
         return None
 
     def status(self):

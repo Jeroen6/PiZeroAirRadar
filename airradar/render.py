@@ -6,6 +6,7 @@ from it, and the returned dirty rectangles tell the display which parts of the
 screen changed. Nothing here loops over pixels in Python.
 """
 import math
+import os
 
 import pygame
 
@@ -40,9 +41,22 @@ C = {
     "warn": (255, 195, 70),
     "dim": (120, 145, 165),
     "trail": (165, 170, 180),
-    "menu_on": (30, 165, 80),
-    "menu_off": (60, 75, 100),
 }
+# Quick menu and Wi-Fi screen: glass-cockpit colours, same as the settings page.
+K = {
+    "bg": (0, 0, 0),
+    "line": (58, 63, 69),
+    "divider": (43, 48, 54),
+    "dim": (154, 163, 173),
+    "off": (107, 115, 124),
+    "white": (255, 255, 255),
+    "cyan": (0, 229, 255),
+    "green": (51, 255, 119),
+    "amber": (255, 176, 0),
+    "red": (255, 59, 48),
+}
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fonts")
+FACES = {"sans": "B612-Regular.ttf", "bold": "B612-Bold.ttf", "mono": "B612Mono-Regular.ttf"}
 TRAIL_BANDS = 4   # fade steps along a trail (each one draw call)
 
 
@@ -58,19 +72,25 @@ class Text:
         self.fonts = {}
         self.cache = {}
 
-    def font(self, size):
-        f = self.fonts.get(size)
+    def font(self, size, face=None):
+        """face None: pygame's built-in font (radar labels); "sans", "bold" or "mono": B612."""
+        f = self.fonts.get((size, face))
         if f is None:
-            f = self.fonts[size] = pygame.font.Font(None, size)
+            path = os.path.join(FONT_DIR, FACES[face]) if face else None
+            try:
+                f = pygame.font.Font(path, size)
+            except (OSError, FileNotFoundError):
+                f = pygame.font.Font(None, round(size * 1.35))   # B612 runs larger per size
+            self.fonts[(size, face)] = f
         return f
 
-    def render(self, text, size, color):
-        key = (text, size, color)
+    def render(self, text, size, color, face=None):
+        key = (text, size, color, face)
         s = self.cache.get(key)
         if s is None:
             if len(self.cache) > 600:
                 self.cache.clear()
-            s = self.cache[key] = self.font(size).render(text, True, color)
+            s = self.cache[key] = self.font(size, face).render(text, True, color)
         return s
 
 
@@ -101,51 +121,61 @@ class Menu:
     def _build(self):
         t = self.text
         s = pygame.Surface((self.W, self.H))
-        s.fill(C["outside"])
-        box = s.get_rect()
-        pygame.draw.rect(s, C["panel"], box, border_radius=16)
-        pygame.draw.rect(s, C["panel_edge"], box, 2, border_radius=16)
-        title = t.render("Quick settings", 26, C["north"])
-        s.blit(title, title.get_rect(midtop=(self.W // 2, 12)))
+        s.fill(K["bg"])
+        pygame.draw.rect(s, K["dim"], s.get_rect(), 1)
+        title = t.render("QUICK SET", 15, K["dim"], "sans")
+        s.blit(title, title.get_rect(midtop=(self.W // 2, 14)))
         self.targets = []
         ox, oy = self.rect.topleft
 
         def target(r, action):
             self.targets.append((r.move(ox, oy), action))
 
+        def box(r, color, width=1, fill=None, label=None, size=17, face="mono", text_color=None):
+            if fill:
+                s.fill(fill, r)
+            pygame.draw.rect(s, color, r, width)
+            if label:
+                g = t.render(label, size, text_color or color, face)
+                s.blit(g, g.get_rect(center=r.center))
+
+        def row(y, label):
+            s.blit(t.render(label, 17, K["white"], "sans"), (18, y + 14))
+            pygame.draw.line(s, K["divider"], (18, y + self.ROW - 4), (self.W - 19, y + self.ROW - 4))
+
         def toggle_row(y, label, on, action):
-            s.blit(t.render(label, 24, C["panel_text"]), (20, y + 16))
-            pill = pygame.Rect(self.W - 100, y + 10, 80, 38)
-            pygame.draw.rect(s, C["menu_on"] if on else C["menu_off"], pill, border_radius=19)
-            knob = (pill.right - 19, pill.centery) if on else (pill.left + 19, pill.centery)
-            pygame.draw.circle(s, C["tag"], knob, 15)
+            row(y, label)
+            b = pygame.Rect(self.W - 18 - 76, y + 4, 76, 44)
+            if on:
+                box(b, K["green"], 2, label="ON")
+            else:
+                box(b, K["off"], 1, label="OFF", text_color=K["white"])
             target(pygame.Rect(0, y, self.W, self.ROW), action)
 
-        y = 48
-        toggle_row(y, "Trails", self.state["trails"], "trails")
+        y = 44
+        toggle_row(y, "TRAILS", self.state["trails"], "trails")
         y += self.ROW
-        toggle_row(y, "Ground traffic", self.state["ground"], "ground")
+        toggle_row(y, "GND TFC", self.state["ground"], "ground")
         y += self.ROW
-        s.blit(t.render("Range", 24, C["panel_text"]), (20, y + 16))
-        for label, x, action in (("-", self.W - 150, "range-"), ("+", self.W - 60, "range+")):
-            b = pygame.Rect(x, y + 8, 44, 42)
-            pygame.draw.rect(s, C["menu_off"], b, border_radius=10)
-            g = t.render(label, 34, C["tag"])
-            s.blit(g, g.get_rect(center=b.center))
-            target(b.inflate(16, 14), action)
-        v = t.render(self.state["range"], 22, C["tag"])
-        s.blit(v, v.get_rect(center=(self.W - 83, y + 29)))
-        y += self.ROW + 12
-        buttons = [("Wi-Fi setup", "wifi")] if self.state.get("wifi") else []
-        buttons.append(("Close", "close"))
-        bw = (self.W - 40 - 12 * (len(buttons) - 1)) // len(buttons)
+        row(y, "RANGE")
+        for label, x, action in (("\u2212", self.W - 18 - 44 - 8 - 64 - 8 - 44, "range-"),
+                                 ("+", self.W - 18 - 44, "range+")):
+            b = pygame.Rect(x, y + 4, 44, 44)
+            box(b, K["cyan"], label=label, size=22)
+            target(b.inflate(14, 12), action)
+        v = t.render(self.state["range"].upper(), 17, K["cyan"], "mono")
+        s.blit(v, v.get_rect(center=(self.W - 18 - 44 - 8 - 32, y + 26)))
+        y += self.ROW + 10
+        buttons = [("WI-FI SETUP", "wifi")] if self.state.get("wifi") else []
+        buttons.append(("CLOSE", "close"))
+        bw = (self.W - 36 - 10 * (len(buttons) - 1)) // len(buttons)
         for i, (label, action) in enumerate(buttons):
-            b = pygame.Rect(20 + i * (bw + 12), y, bw, 46)
-            pygame.draw.rect(s, C["menu_off"] if action != "close" else C["menu_on"], b, border_radius=12)
-            g = t.render(label, 22, C["tag"])
-            s.blit(g, g.get_rect(center=b.center))
+            b = pygame.Rect(18 + i * (bw + 10), y, bw, 46)
+            if action == "close":
+                box(b, K["cyan"], fill=K["cyan"], label=label, size=14, face="bold", text_color=K["bg"])
+            else:
+                box(b, K["amber"], label=label, size=14, face="sans")
             target(b, action)
-        s.set_colorkey(C["outside"])
         return s
 
     def draw(self, frame):
@@ -345,7 +375,7 @@ class Renderer:
             else:
                 add(self.menu.draw(frame))
 
-        if now < self.toast_until:
+        if now < self.toast_until and self.menu is None:   # the menu shows the range itself
             add(self._message(frame, [(f"{fmt_km(km)} km", 60, C["tag"])], CY))
         if self.show_fps and self.fps_line:
             s = self.text.render(self.fps_line, 17, C["dim"])
@@ -498,16 +528,30 @@ class Renderer:
 
     # --- Wi-Fi setup screen ---------------------------------------------------
     def draw_screen(self, lines):
-        """Full-screen text page (Wi-Fi setup); returns the dirty rects."""
-        colors = {"title": C["north"], "strong": C["tag"], "text": C["panel_text"],
-                  "warn": C["warn"], "dim": C["dim"]}
+        """Full-screen text page (Wi-Fi setup); returns the dirty rects.
+        A line is (text, size, kind); kind "pair" takes (label, value), "qr" a matrix."""
+        styles = {"title": (K["amber"], "bold"), "strong": (K["cyan"], "mono"), "text": (K["white"], "sans"),
+                  "mono": (K["white"], "mono"), "warn": (K["amber"], "mono"), "fail": (K["red"], "mono"),
+                  "dim": (K["dim"], "sans")}
         f = self.frame
-        f.fill(C["outside"])
-        pygame.draw.circle(f, C["face"], (CX, CY), R_FACE)
-        pygame.draw.circle(f, C["ring_dim"], (CX, CY), R_RING, 1)
-        surfs = [self._qr(t, size) if kind == "qr" else self.text.render(t, size, colors.get(kind, C["panel_text"]))
-                 for t, size, kind in lines]
-        gap = 8
+        f.fill(K["bg"])
+        pygame.draw.circle(f, K["divider"], (CX, CY), R_FACE - 1, 2)
+        surfs = []
+        pairs = []
+        for i, (t, size, kind) in enumerate(lines):
+            if kind == "pair":
+                pairs.append((self.text.render(t[0], size, K["dim"], "mono"),
+                              self.text.render(t[1], size, K["cyan"], "mono")))
+                if i + 1 < len(lines) and lines[i + 1][2] == "pair":
+                    continue
+                surfs.append(self._pairs(pairs))   # consecutive pairs as one aligned block
+                pairs = []
+            elif kind == "qr":
+                surfs.append(self._qr(t, size))
+            else:
+                color, face = styles.get(kind, styles["text"])
+                surfs.append(self.text.render(t, size, color, face))
+        gap = 6
         y = CY - (sum(s.get_height() for s in surfs) + gap * (len(surfs) - 1)) // 2
         for s in surfs:
             f.blit(s, s.get_rect(midtop=(CX, y)))
@@ -515,6 +559,20 @@ class Renderer:
         self.full = True       # the radar redraws everything when it comes back
         self.selected = None
         return [SCREEN.copy()]
+
+    @staticmethod
+    def _pairs(pairs):
+        """Label / value rows, labels left-aligned in one column."""
+        lw = max(label.get_width() for label, _ in pairs) + 12
+        rows = [max(label.get_height(), value.get_height()) for label, value in pairs]
+        s = pygame.Surface((lw + max(value.get_width() for _, value in pairs), sum(rows)))
+        s.fill(K["bg"])
+        y = 0
+        for (label, value), h in zip(pairs, rows):
+            s.blit(label, (0, y))
+            s.blit(value, (lw, y))
+            y += h
+        return s
 
     @staticmethod
     def _qr(matrix, px):

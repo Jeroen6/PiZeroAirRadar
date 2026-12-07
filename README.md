@@ -69,15 +69,15 @@ If the radar has no network 90 seconds after it starts (new place, new router, c
 2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
 3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
 
-To change networks on purpose, hold a finger on the screen and tap **Wi-Fi setup** in the quick settings, or use **Wi-Fi settings, Start Wi-Fi setup** on the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
+To change networks on purpose, hold a finger on the screen and tap **Wi-Fi setup** in the quick settings, or use **Start Wi-Fi setup** in the Wi-Fi box of the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
 
 ### Settings page
 
-Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
+Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. It is styled like a cockpit display: white labels, cyan for values you can set, green for on / OK, magenta for the home airport, amber for caution, red only for failures. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
 
 - paste coordinates copied from a map, like `52.3676, 4.9041`
 - search an airport by name, town or code (`EHAM`, `AMS`, `Teuge`) and pick it: about 19,000 airports and airfields from [OurAirports](https://ourairports.com/data/), stored on the Pi
-- press **Use my location**. Browsers only share precise location with `https` pages, and this page is plain `http`, so on a phone it asks [get.geojs.io](https://www.geojs.io/) for the approximate location of your internet connection instead (town level, can be several km off; check it with the map link). In desktop mode (`localhost`) the browser's own location is used.
+- press **Use my position**. Browsers only share precise location with `https` pages, and this page is plain `http`, so on a phone it asks [get.geojs.io](https://www.geojs.io/) for the approximate location of your internet connection instead (town level, can be several km off; check it with the map link). In desktop mode (`localhost`) the browser's own location is used.
 
 The page has no password: anyone on your home network can change the settings. It refuses form posts made by other web sites. Set `web_port` to `0` to turn it off.
 
@@ -86,6 +86,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `latitude`, `longitude` | Amsterdam | Home location, centre of the radar |
+| `home_label` | empty | Name shown with the home position; set when you pick an airport |
 | `range_km`, `range_presets_km` | 10, [5, 10, 25, 50] | Start range and the ranges a tap cycles through |
 | `source`, `fallback_source` | `adsbfi`, `adsblol` | `adsbfi`, `adsblol` or `airplaneslive` (airplanes.live now asks for a paid plan) |
 | `poll_seconds` | 5 | How often to fetch (both APIs allow 1 request/s) |
@@ -143,6 +144,7 @@ airradar/          the app (python -m airradar)
   config.py        defaults, checks, loading and saving config.json
   airports.py      airport search for the settings page
   data/airports.tsv  airports from OurAirports (rebuild: tools/make-airports.py)
+  data/fonts/        B612 fonts (SIL OFL) for the settings page and on-screen menus
 system/            systemd units
 tools/             milestone 1 display and touch checks
 samples/           a saved adsb.fi response around Schiphol for --replay
@@ -166,3 +168,4 @@ Pimoroni's kernel (KMS) driver for the Round has no touch support. With the lega
 - adsb.fi open data API (credit required by its terms; shown on screen)
 - adsb.lol API (fallback; data under ODbL)
 - OurAirports airport data (public domain)
+- B612 fonts by the B612 Project / Airbus (SIL Open Font License, `airradar/data/fonts/OFL.txt`), used by the settings page and the on-screen menus

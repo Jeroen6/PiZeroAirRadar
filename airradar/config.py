@@ -10,6 +10,8 @@ DEFAULTS = {
     # Home location, decimal degrees. Default: Amsterdam.
     "latitude": 52.3676,
     "longitude": 4.9041,
+    # Name shown with the home position, set when an airport is picked on the settings page.
+    "home_label": "",
     # Radius of the outer ring. Tapping the screen cycles through the presets.
     "range_km": 10,
     "range_presets_km": [5, 10, 25, 50],
@@ -142,6 +144,7 @@ def normalize(data):
             raise ValueError
     except (TypeError, ValueError):
         bad("rotation", "must be 0, 90, 180 or 270")
+    cfg["home_label"] = " ".join(str(cfg["home_label"] or "").split())[:60]
     for key in ("trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors

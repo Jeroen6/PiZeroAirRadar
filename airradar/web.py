@@ -5,6 +5,7 @@ The page writes the config file; the main loop picks the new settings up
 within one frame, so saving needs no restart.
 """
 import html
+import os
 import json
 import logging
 import re
@@ -56,7 +57,9 @@ def form_to_config(form, current):
 
     errors = {}
     data = dict(current)
-    raw = {"location": one("location"), "range_presets_km": one("range_presets_km")}
+    raw = {"location": one("location"), "range_presets_km": one("range_presets_km"),
+           "home_label": one("home_label")}
+    data["home_label"] = raw["home_label"]
     try:
         data["latitude"], data["longitude"] = parse_location(raw["location"])
     except ValueError:
@@ -84,51 +87,92 @@ def fmt(v):
     return f"{v:g}" if isinstance(v, float) else str(v)
 
 
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fonts")
+FONTS = {"b612.ttf": "B612-Regular.ttf", "b612-bold.ttf": "B612-Bold.ttf", "b612-mono.ttf": "B612Mono-Regular.ttf"}
+
+# Glass-cockpit colours: white labels and values, cyan for what you can set,
+# green for on / OK, magenta for the home target, amber for caution, red only
+# for failures. Fonts are served by the radar itself (B612, SIL OFL), so the
+# page looks the same on the setup Wi-Fi without internet.
 CSS = """
-:root{color-scheme:dark;--bg:#050d20;--card:#0b1a38;--line:#1d3a66;--text:#dbe6f2;--dim:#8ea4bd;
---accent:#2fbf6a;--warn:#ffc246;--bad:#ff6b5e}
+@font-face{font-family:B612;src:url(/fonts/b612.ttf)}
+@font-face{font-family:B612;font-weight:700;src:url(/fonts/b612-bold.ttf)}
+@font-face{font-family:'B612 Mono';src:url(/fonts/b612-mono.ttf)}
+:root{color-scheme:dark;--line:#3a3f45;--dim:#9aa3ad;--off:#6b737c;--white:#fff;--cyan:#00e5ff;--green:#33ff77;
+--magenta:#ff4dff;--amber:#ffb000;--red:#ff3b30;--mono:'B612 Mono',ui-monospace,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:22px;margin:4px 0 2px}h1 span{color:var(--accent)}
-.sub{color:var(--dim);margin:0 0 18px;font-size:14px}
-section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
-h2{font-size:15px;margin:0 0 10px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
-label{display:block;margin:10px 0 4px;font-weight:600}
-.hint{color:var(--dim);font-size:13px;font-weight:400;margin-top:3px}
-input[type=text],input[type=number],select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--line);
-background:#071329;color:var(--text);font:inherit}
-input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-.check{display:flex;gap:10px;align-items:center;font-weight:400;margin:10px 0}
-.check input{width:20px;height:20px;accent-color:var(--accent)}
-.err{color:var(--bad);font-size:13px;margin-top:3px}
-.banner{border-radius:10px;padding:10px 14px;margin:0 0 14px}
-.ok{background:#0f3a24;border:1px solid var(--accent)}.bad{background:#3a1414;border:1px solid var(--bad)}
-.stats{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:15px;margin:0}
-.stats dt{color:var(--dim)}.stats dd{margin:0}
-button{width:100%;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#03140a;
-font:600 17px system-ui,sans-serif;cursor:pointer}
-details summary{cursor:pointer;color:var(--dim)}
-button.second{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:600;margin-top:10px;padding:10px}
-.results{list-style:none;margin:6px 0 0;padding:0}
-.results li{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:4px 0;cursor:pointer}
-.results li:hover,.results li:focus{border-color:var(--accent);outline:none}
+body{margin:0;background:#000;color:var(--white);font:15px/1.4 B612,system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+form{display:flex;flex-direction:column;gap:16px;margin:0}
+header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1px solid var(--line);padding-bottom:10px}
+h1{margin:0;font-size:22px;letter-spacing:3px;font-weight:700}
+.sub{font-size:12px;letter-spacing:2px;color:var(--dim)}
+.badge{font:12px var(--mono);padding:3px 6px;border:1px solid var(--dim);color:var(--dim);text-transform:uppercase}
+.ok{color:var(--green);border-color:var(--green)}.caution{color:var(--amber);border-color:var(--amber)}
+.fail{color:var(--red);border-color:var(--red)}
+section{border:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
+h2{margin:0;font-size:12px;letter-spacing:2px;color:var(--dim);font-weight:400}
+label,.label{font-size:12px;letter-spacing:.5px;text-transform:uppercase}
+.hint{color:var(--dim);font-size:12px;line-height:1.45}
+input[type=text],input[type=number],input[type=password],select{width:100%;padding:10px;border:1px solid var(--line);
+border-radius:0;background:#000;color:var(--cyan);font:16px var(--mono)}
+input.big{font-size:18px;border-color:var(--cyan)}
+input:focus,select:focus,button:focus-visible,.seg input:focus-visible+span{outline:2px solid var(--cyan);outline-offset:1px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:6px 12px;font:14px var(--mono);margin:0}
+.stats dt{color:var(--dim)}.stats dd{margin:0;text-transform:uppercase;overflow-wrap:anywhere}
+.stats dd.ok{color:var(--green)}
+.target{display:flex;justify-content:space-between;gap:10px;font:13px var(--mono);text-transform:uppercase}
+.target span{color:var(--magenta)}
+a{color:var(--cyan)}a:hover{color:#7ff3ff}
+button{min-height:44px;background:#000;color:var(--cyan);border:1px solid var(--cyan);border-radius:0;
+font:14px B612,sans-serif;letter-spacing:1px;text-transform:uppercase;cursor:pointer}
+button.caution{color:var(--amber);border-color:var(--amber)}
+button.save{min-height:52px;background:var(--cyan);color:#000;border:0;font-weight:700;font-size:17px;letter-spacing:3px}
+.results{list-style:none;margin:0;padding:0;border:1px solid var(--line)}
+.results:empty{display:none}
+.results li{min-height:44px;padding:8px 10px;border-bottom:1px solid var(--line);font:13px var(--mono);cursor:pointer}
+.results li:last-child{border-bottom:0}
+.results li:hover,.results li:focus{outline:1px solid var(--cyan);outline-offset:-1px}
 .results small{color:var(--dim)}
-a{color:#7fc4ff}
-footer{color:var(--dim);font-size:13px;text-align:center;margin-top:18px}
+.seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:8px;font-family:var(--mono)}
+.seg label{display:block;font:15px var(--mono);letter-spacing:0;text-transform:none}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{display:flex;min-height:44px;align-items:center;justify-content:center;border:1px solid var(--line);
+color:var(--white);cursor:pointer;text-transform:uppercase}
+.seg input:checked+span{border:2px solid var(--green);color:var(--green)}
+.toggle{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.toggle>.label{font-size:15px;letter-spacing:0}
+.toggle .seg{grid-template-columns:repeat(2,56px)}
+.toggle .seg span{color:var(--off)}
+.toggle .seg .off:checked+span{border-color:var(--white);color:var(--white)}
+.err{color:var(--amber);font-size:12px;text-transform:uppercase}
+.banner{padding:10px 12px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;border:1px solid}
+.banner.ok{color:var(--green)}.banner.caution{color:var(--amber)}.banner.fail{color:var(--red)}
+.row{display:flex;justify-content:space-between;gap:10px;font:14px var(--mono);text-transform:uppercase}
+.check{display:flex;gap:10px;align-items:center;min-height:44px;font:15px var(--mono);text-transform:none;letter-spacing:0;
+border-bottom:1px solid #2b3036}
+.check input{width:20px;height:20px;accent-color:var(--green)}
+details summary{cursor:pointer;color:var(--dim);font-size:12px;letter-spacing:2px;min-height:24px}
+details[open] summary{margin-bottom:10px}
+footer{font-size:11px;color:var(--dim);text-align:center;text-transform:uppercase}
 """
 
 JS = """
-async function tick(){try{const r=await fetch('/status.json',{cache:'no-store'});const s=await r.json();
-for(const k in s){const el=document.getElementById('st-'+k);if(el)el.textContent=s[k];}}catch(e){}}
-setInterval(tick,2000);
 function $(id){return document.getElementById(id);}
-function setLoc(lat,lon,note){
+async function tick(){try{const r=await fetch('/status.json',{cache:'no-store'});const s=await r.json();
+for(const k in s){const el=$('st-'+k);if(el)el.textContent=s[k];}
+if(s.health_level)$('st-health').className='badge '+s.health_level;
+$('st-data_age').className=s.health_level==='ok'?'ok':'';}catch(e){}}
+setInterval(tick,2000);
+function setLoc(lat,lon,note,label){
  lat=Number(lat);lon=Number(lon);
  $('location').value=lat.toFixed(5)+', '+lon.toFixed(5);
+ $('home_label').value=label||'';$('target').textContent=label?'\\u25c6 '+label:'';
  $('maplink').href='https://www.openstreetmap.org/?mlat='+lat.toFixed(5)+'&mlon='+lon.toFixed(5)+'#map=12/'+lat.toFixed(4)+'/'+lon.toFixed(4);
  $('locmsg').textContent=note+' Press Save to use it.';}
+function typedLoc(){$('home_label').value='';$('target').textContent='';}
 async function ipLocate(){
  /* Browsers only give precise location to https pages, and this page is plain http.
     Fall back to the approximate location of the internet connection (city level). */
@@ -153,20 +197,21 @@ function findAirport(){
   if(q.length<2){ul.innerHTML='';return;}
   try{const r=await fetch('/airports?q='+encodeURIComponent(q));const list=await r.json();
    ul.innerHTML='';
-   if(!list.length){ul.innerHTML='<li><small>No airport found</small></li>';return;}
+   if(!list.length){ul.innerHTML='<li><small>NO AIRPORT FOUND</small></li>';return;}
    for(const a of list){
     const li=document.createElement('li');li.tabIndex=0;
     const code=a.code+(a.iata?' / '+a.iata:'');
-    li.append(a.name+' ');const sm=document.createElement('small');
-    sm.textContent=code+' \u00b7 '+[a.city,a.country].filter(Boolean).join(', ');li.append(sm);
-    const pick=()=>{setLoc(a.lat,a.lon,a.name+' ('+code+').');ul.innerHTML='';$('apq').value='';};
+    li.append(code+'  '+a.name+' ');const sm=document.createElement('small');
+    sm.textContent=[a.city,a.country].filter(Boolean).join(', ');li.append(sm);
+    const pick=()=>{setLoc(a.lat,a.lon,a.name+' ('+code+').',(a.code+' '+a.name).toUpperCase());ul.innerHTML='';$('apq').value='';};
     li.onclick=pick;li.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();pick();}};
     ul.append(li);}
   }catch(e){}},250);}
 """
 
 
-def render_page(cfg, status, errors=None, raw=None, saved=False):
+def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, failed=False):
+    """wifi: None where Wi-Fi setup isn't available (desktop), else (ssid, signal)."""
     errors = errors or {}
     raw = raw or {}
     e = html.escape
@@ -177,105 +222,134 @@ def render_page(cfg, status, errors=None, raw=None, saved=False):
     def err(key):
         return f'<div class="err">{e(errors[key])}</div>' if key in errors else ""
 
-    def number(key, label, hint, step="1", unit=""):
-        return (f'<div><label for="{key}">{label}{unit}</label>'
+    def number(key, label, step="1", unit=""):
+        return (f'<div class="field"><label for="{key}">{label}{unit}</label>'
                 f'<input type="number" id="{key}" name="{key}" step="{step}" value="{val(key, fmt(cfg[key]))}">'
-                f'<div class="hint">{hint}</div>{err(key)}</div>')
+                f'{err(key)}</div>')
 
-    def check(key, label):
-        on = " checked" if cfg[key] else ""
-        return f'<label class="check"><input type="checkbox" name="{key}"{on}> {label}</label>'
+    def seg(name, options, current):
+        """Buttons that act as one choice (radio inputs underneath)."""
+        return '<div class="seg">' + "".join(
+            f'<label><input type="radio" name="{name}" value="{e(v)}"{" checked" if v == current else ""}'
+            f'{" class=off" if v == "off" else ""}><span>{e(label)}</span></label>'
+            for v, label in options) + "</div>"
+
+    def toggle(key, label):
+        on = "on" if cfg[key] else "off"
+        return (f'<div class="toggle" role="radiogroup" aria-label="{e(label)}"><span class="label">{e(label)}</span>'
+                f'{seg(key, (("on", "ON"), ("off", "OFF")), on)}</div>')
 
     def source_select(key, allow_none):
         opts = [("", "none")] if allow_none else []
         opts += list(SOURCE_LABELS.items())
-        o = "".join(f'<option value="{k}"{" selected" if cfg[key] == k else ""}>{e(v)}</option>' for k, v in opts)
+        o = "".join(f'<option value="{k}"{" selected" if cfg[key] == k else ""}>{e(v.upper())}</option>' for k, v in opts)
         return f'<select id="{key}" name="{key}">{o}</select>{err(key)}'
 
     location = val("location", f"{cfg['latitude']:.5f}, {cfg['longitude']:.5f}")
+    label = raw.get("home_label", cfg["home_label"])
     presets = val("range_presets_km", ", ".join(fmt(p) for p in cfg["range_presets_km"]))
-    range_opts = "".join(
-        f'<option value="{fmt(p)}"{" selected" if p == cfg["range_km"] else ""}>{fmt(p)} km</option>'
-        for p in cfg["range_presets_km"])
-    rotation_opts = "".join(
-        f'<option value="{d}"{" selected" if cfg["rotation"] == d else ""}>{label}</option>'
-        for d, label in ((0, "No rotation"), (90, "90\u00b0 clockwise"), (180, "180\u00b0 (upside down)"),
-                         (270, "270\u00b0 clockwise (90\u00b0 anticlockwise)")))
+    ranges = seg("range_km", [(fmt(p), fmt(p)) for p in cfg["range_presets_km"]], fmt(cfg["range_km"]))
+    rotation = seg("rotation", [(str(d), f"{d}°") for d in (0, 90, 180, 270)], str(cfg["rotation"]))
     osm = f"https://www.openstreetmap.org/?mlat={cfg['latitude']:.5f}&mlon={cfg['longitude']:.5f}#map=11/{cfg['latitude']:.4f}/{cfg['longitude']:.4f}"
+    per_hour = 3600 / cfg["poll_seconds"]
 
     banner = ""
     if saved:
         banner = '<div class="banner ok">Saved. The radar uses the new settings now.</div>'
+    elif failed:
+        banner = '<div class="banner fail">Not saved: the settings file could not be written.</div>'
     elif errors:
-        banner = '<div class="banner bad">Not saved: please fix the fields marked below.</div>'
+        banner = '<div class="banner caution">Not saved: check the fields marked below.</div>'
 
-    stats = "".join(f'<dt>{e(label)}</dt><dd id="st-{k}">{e(str(status.get(k, "")))}</dd>' for k, label in (
-        ("source", "Data source"), ("data_age", "Last update"), ("aircraft", "Aircraft in range"),
-        ("range", "Range"), ("fps", "Frame rate"), ("api", "API requests"), ("uptime", "Running for")))
+    level = status.get("health_level", "")
+    stats = "".join(
+        f'<dt>{e(lbl)}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
+        f'{e(str(status.get(k, "")))}</dd>' for k, lbl in (
+            ("source", "SOURCE"), ("data_age", "LAST UPD"), ("aircraft", "TFC IN RNG"),
+            ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("uptime", "RUNNING")))
+
+    if wifi is None:
+        wifi_html = '<p class="hint">Wi-Fi setup is only available on the radar itself.</p>'
+    else:
+        ssid, signal = wifi
+        now = (f'<span>{e(ssid)}</span><span class="ok" style="color:var(--green)">CONNECTED {e(str(signal))}%</span>'
+               if ssid else '<span>NO WI-FI</span><span style="color:var(--amber)">NOT CONNECTED</span>')
+        wifi_html = f"""<div class="row">{now}</div>
+<button type="submit" class="caution" formaction="/wifi/setup" formnovalidate
+ onclick="return confirm('The radar leaves this network and opens its own Wi-Fi, {e(wifi_mod.AP_SSID)}. Continue?')">Start Wi-Fi setup</button>
+<div class="hint" style="color:var(--amber)">CAUTION: THE RADAR LEAVES THIS NETWORK. The password and next steps
+appear on the round screen; tap it to cancel. Also in the quick menu: hold a finger on the screen.</div>"""
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air Radar settings</title><style>{CSS}</style></head>
 <body><main>
-<h1>Air <span>Radar</span></h1>
-<p class="sub">Settings for this radar. Changes apply as soon as you save and survive a reboot.</p>
+<header><div><h1>AIR RADAR</h1><div class="sub">SETTINGS</div></div>
+<div id="st-health" class="badge {e(level)}">{e(status.get("health", "WAITING"))}</div></header>
 {banner}
-<section><h2>Now</h2><dl class="stats">{stats}</dl>
-<p class="hint"><a href="/wifi">Wi-Fi settings</a></p></section>
+<section><h2>STATUS</h2><dl class="stats">{stats}</dl></section>
 <form method="post" action="/">
-<section><h2>Home location</h2>
-<label for="location">Latitude, longitude</label>
-<input type="text" id="location" name="location" value="{location}" inputmode="decimal" autocomplete="off">
-<div class="hint">The centre of the radar. Paste coordinates copied from a map (in Google Maps: right-click
-your home, click the numbers), pick an airport, or use your location. Then press Save.
-<a id="maplink" href="{e(osm)}" target="_blank" rel="noopener">Show on a map</a></div>
+<section><h2>HOME POSITION</h2>
+<label for="location">Lat, lon</label>
+<input type="text" class="big" id="location" name="location" value="{location}" inputmode="decimal"
+ autocomplete="off" oninput="typedLoc()">
+<input type="hidden" id="home_label" name="home_label" value="{e(label)}">
+<div class="target"><span id="target">{"&#9670; " + e(label) if label else ""}</span>
+<a id="maplink" href="{e(osm)}" target="_blank" rel="noopener">MAP</a></div>
 {err("location")}
+<div class="hint">The centre of the radar. Paste coordinates from a map (Google Maps: right-click your home,
+click the numbers), pick an airport, or use your position. Then press Save.</div>
 <div id="locmsg" class="hint" role="status"></div>
-<button type="button" class="second" onclick="locate()">Use my location</button>
-<label for="apq">Or find an airport</label>
-<input type="text" id="apq" placeholder="Name, town, or code like EHAM / AMS" autocomplete="off" oninput="findAirport()">
+<button type="button" onclick="locate()">Use my position</button>
+<label for="apq">Find airport</label>
+<input type="text" id="apq" placeholder="NAME, TOWN, EHAM / AMS" autocomplete="off" oninput="findAirport()">
 <ul id="aplist" class="results"></ul>
 </section>
-<section><h2>Range</h2>
-<label for="range_presets_km">Ranges a tap cycles through (km)</label>
+<section><h2>RANGE</h2>
+<div class="label">In use (km)</div>
+{ranges}
+<label for="range_presets_km">Tap cycles through (km)</label>
 <input type="text" id="range_presets_km" name="range_presets_km" value="{presets}">
-<div class="hint">Up to {MAX_PRESETS}, separated by commas. Radius of the outer ring.</div>
+<div class="hint">Up to {MAX_PRESETS}, separated by commas: radius of the outer ring. Save once to pick from a new list.</div>
 {err("range_presets_km")}
-<label for="range_km">Use now</label>
-<select id="range_km" name="range_km">{range_opts}</select>
-<div class="hint">After changing the list above, save once to pick from the new ranges.</div>
 </section>
-<section><h2>Data</h2>
-<div class="row"><div><label for="source">Source</label>{source_select("source", False)}</div>
-<div><label for="fallback_source">Backup</label>{source_select("fallback_source", True)}</div></div>
-<div class="hint">The backup is used while the source fails; the source is retried every 2 minutes.</div>
-{number("poll_seconds", "Update every", "Seconds between downloads: one request each time (two if the source fails and the backup is tried). adsb.fi allows at most 1 request per second; adsb.lol sets its limit by load. Changing the range never adds a request.", "1", " (s)")}
+<section><h2>DATA</h2>
+<div class="grid"><div class="field"><label for="source">Source</label>{source_select("source", False)}</div>
+<div class="field"><label for="fallback_source">Backup</label>{source_select("fallback_source", True)}</div>
+{number("poll_seconds", "Update every", "1", " (s)")}
+<div class="field hint" style="justify-content:flex-end">{per_hour:.0f} REQ/H NORMAL<br>ADSB.FI LIMIT 1 REQ/S</div></div>
+<div class="hint">The backup is used while the source fails; the source is retried every 2 minutes.
+Changing the range never adds a request.</div>
 </section>
-<section><h2>Display</h2>
-{check("show_ground", "Show aircraft and vehicles on the ground")}
-{check("trails", "Show trails (the path each aircraft flew, fading out)")}
-{number("trail_seconds", "Trail length", "How far back the trail goes. Built from the regular downloads: no extra API requests.", "10", " (s)")}
-<div class="row">
-{number("vector_seconds", "Speed line", "Where the aircraft will be in this many seconds; 0 hides it.", "5", " (s)")}
-{number("details_seconds", "Details panel", "How long a tapped aircraft's details stay.", "1", " (s)")}
+<section><h2>DISPLAY</h2>
+{toggle("trails", "TRAILS")}
+{toggle("show_ground", "GND TRAFFIC")}
+<div class="grid">
+{number("trail_seconds", "Trail length", "10", " (s)")}
+{number("vector_seconds", "Speed vector", "5", " (s)")}
+{number("details_seconds", "Details panel", "1", " (s)")}
+{number("fps", "Frame rate", "1", " (fps)")}
 </div>
-{number("fps", "Frame rate", "10 is smooth and leaves the Pi Zero W room to spare.", "1", " (fps)")}
-<label for="rotation">Rotate display</label>
-<select id="rotation" name="rotation">{rotation_opts}</select>
-<div class="hint">Turns the picture clockwise so north is at the top of your case. Taps turn with it.</div>
+<div class="hint">Speed vector: where the aircraft will be in that many seconds, 0 hides it.
+Trails come from the regular downloads, no extra requests. 10 fps leaves the Pi Zero W room to spare.</div>
+<div class="label">Rotate display (cw)</div>
+{rotation}
 {err("rotation")}
+<div class="hint">Turns the picture so north is at the top of your case. Taps turn with it.</div>
+<details><summary>TOUCH CALIBRATION</summary>
+<div style="display:flex;flex-direction:column;gap:10px">
+<p class="hint" style="margin:0">Only needed if taps land in the wrong place.</p>
+{toggle("touch_swap_xy", "SWAP X / Y")}
+{toggle("touch_invert_x", "MIRROR L / R")}
+{toggle("touch_invert_y", "MIRROR T / B")}
+</div></details>
 </section>
-<section><details><summary>Touch calibration</summary>
-<p class="hint">Only needed if taps land in the wrong place, for example when the display sits rotated in the case.</p>
-{check("touch_swap_xy", "Swap X and Y")}
-{check("touch_invert_x", "Mirror left and right")}
-{check("touch_invert_y", "Mirror top and bottom")}
-</details></section>
-<button type="submit">Save</button>
+<section><h2>WI-FI</h2>{wifi_html}</section>
+<button type="submit" class="save">SAVE</button>
 </form>
-<footer>PiZeroAirRadar {e(__version__)} &middot; aircraft data from adsb.fi / adsb.lol &middot;
-airports from <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a></footer>
+<footer>PiZeroAirRadar {e(__version__)} &middot; aircraft data adsb.fi / adsb.lol &middot;
+airports <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> &middot; font B612</footer>
 </main><script>{JS}</script></body></html>"""
 
 
@@ -285,7 +359,7 @@ def page_shell(title, body):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>{CSS}</style></head>
 <body><main>
-<h1>Air <span>Radar</span></h1>
+<header><div><h1>AIR RADAR</h1><div class="sub">{html.escape(title.upper())}</div></div></header>
 {body}
 </main></body></html>"""
 
@@ -307,11 +381,11 @@ def render_wifi(wifi, current, errors=None, done=None):
         ssid, signal = current
         now = f"Connected to <b>{e(ssid)}</b> ({e(signal)}% signal)." if ssid else "Not connected to Wi-Fi."
         return page_shell("Wi-Fi", f"""<p class="sub">{now}</p>
-<section><h2>Change Wi-Fi</h2>
+<section><h2>CHANGE WI-FI</h2>
 <p class="hint">The radar leaves this network and opens its own Wi-Fi, <b>{e(wifi_mod.AP_SSID)}</b>.
 The password and the next steps appear on the round screen. Tap the screen to cancel.
 You can also start it on the radar: hold a finger on the screen, then tap Wi-Fi setup.</p>
-<form method="post" action="/wifi/setup"><button type="submit">Start Wi-Fi setup</button></form>
+<form method="post" action="/wifi/setup"><button type="submit" class="caution" style="width:100%">Start Wi-Fi setup</button></form>
 </section><p><a href="/">Back to settings</a></p>""")
     nets = st["networks"]
     items = "".join(
@@ -321,21 +395,21 @@ You can also start it on the radar: hold a finger on the screen, then tap Wi-Fi 
         for i, n in enumerate(nets[:20]))
     if not items:
         items = '<p class="hint">No networks found. Type the name below.</p>'
-    msg = f'<div class="banner bad">{e(st["message"])}</div>' if st["message"] else ""
+    msg = f'<div class="banner caution">{e(st["message"])}</div>' if st["message"] else ""
     err = "".join(f'<div class="err">{e(v)}</div>' for v in errors.values())
     return page_shell("Wi-Fi setup", f"""<p class="sub">Choose the Wi-Fi the radar should use.</p>{msg}
 <form method="post" action="/wifi">
-<section><h2>Networks</h2>{items}
+<section><h2>NETWORKS</h2>{items}
 <label for="ssid_manual">Or type a network name</label>
 <input type="text" id="ssid_manual" name="ssid_manual" maxlength="32" autocomplete="off">
-<label class="check"><input type="checkbox" name="hidden"> This network is hidden</label>
+<label class="check" style="border:0"><input type="checkbox" name="hidden"> This network is hidden</label>
 </section>
-<section><h2>Password</h2>
+<section><h2>PASSWORD</h2>
 <input type="password" id="password" name="password" maxlength="63" autocomplete="off">
-<label class="check"><input type="checkbox" onclick="password.type=this.checked?'text':'password'"> Show password</label>
+<label class="check" style="border:0"><input type="checkbox" onclick="password.type=this.checked?'text':'password'"> Show password</label>
 <div class="hint">Leave empty for an open network.</div>{err}
 </section>
-<button type="submit">Join</button>
+<button type="submit" class="save">JOIN</button>
 </form>""")
 
 
@@ -383,18 +457,38 @@ class WebServer:
             def _current_wifi(self):
                 return wifi_mod.current_wifi() if server.wifi is not None else (None, None)
 
+            def _page_wifi(self):
+                return self._current_wifi() if server.wifi is not None else None
+
+            def _send_file(self, path, ctype):
+                try:
+                    with open(path, "rb") as f:
+                        data = f.read()
+                except OSError:
+                    return self._send(404, "Not found", "text/plain")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=604800")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(data)
+
             def do_GET(self):
                 url = urlsplit(self.path)
                 if self._setup_mode():
                     # Captive portal: every page a phone asks for leads to the Wi-Fi page.
                     host = self.headers.get("Host", "").split(":")[0]
-                    if url.path != "/wifi" or host != wifi_mod.AP_IP:
+                    if (url.path != "/wifi" and not url.path.startswith("/fonts/")) or host != wifi_mod.AP_IP:
                         return self._send(302, "", headers=[("Location", f"http://{wifi_mod.AP_IP}/wifi")])
                 if url.path == "/wifi":
                     self._send(200, render_wifi(server.wifi, self._current_wifi()))
                 elif url.path == "/":
                     saved = "saved=1" in (url.query or "")
-                    self._send(200, render_page(server.current(), server.get_status(), saved=saved))
+                    self._send(200, render_page(server.current(), server.get_status(), saved=saved,
+                                                wifi=self._page_wifi()))
+                elif url.path.startswith("/fonts/") and url.path[7:] in FONTS:
+                    self._send_file(os.path.join(FONT_DIR, FONTS[url.path[7:]]), "font/ttf")
                 elif url.path == "/status.json":
                     self._send(200, json.dumps(server.get_status()), "application/json")
                 elif url.path == "/airports":
@@ -432,13 +526,15 @@ class WebServer:
                     return self._post_wifi(form)
                 cfg, errors, raw = form_to_config(form, server.current())
                 if errors:
-                    return self._send(400, render_page(server.current(), server.get_status(), errors, raw))
+                    return self._send(400, render_page(server.current(), server.get_status(), errors, raw,
+                                                       wifi=self._page_wifi()))
                 try:
                     server.save(cfg)
                 except OSError as e:
                     log.error("Cannot save settings: %s", e)
                     errors = {"location": f"could not write {server.config_path}: {e}"}
-                    return self._send(500, render_page(server.current(), server.get_status(), errors, raw))
+                    return self._send(500, render_page(server.current(), server.get_status(), errors, raw,
+                                                       wifi=self._page_wifi(), failed=True))
                 self._send(303, "", headers=[("Location", "/?saved=1")])
 
             def _post_wifi(self, form):

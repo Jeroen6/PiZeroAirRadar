@@ -363,7 +363,15 @@ def main(argv=None):
             if web and t1 >= next_status:
                 next_status = t1 + 1.0
                 err = feed.status.error
+                if age is None or age > 120:
+                    health = ("NO DATA", "fail") if age is not None or t1 - started > 60 else ("WAITING", "caution")
+                elif age > max(20.0, 3 * cfg["poll_seconds"]):
+                    health = ("DATA STALE", "caution")
+                else:
+                    health = ("DATA OK", "ok")
                 status = {
+                    "health": health[0],
+                    "health_level": health[1],
                     "source": feed.status.label + (f" (error: {err[:60]})" if err else ""),
                     "data_age": "waiting for first data" if age is None else f"{fmt_duration(age)} ago",
                     "aircraft": str(renderer.inside_count),
