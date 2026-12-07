@@ -210,7 +210,7 @@ def render_page(cfg, status, errors=None, raw=None, saved=False):
 
     stats = "".join(f'<dt>{e(label)}</dt><dd id="st-{k}">{e(str(status.get(k, "")))}</dd>' for k, label in (
         ("source", "Data source"), ("data_age", "Last update"), ("aircraft", "Aircraft in range"),
-        ("range", "Range"), ("fps", "Frame rate"), ("uptime", "Running for")))
+        ("range", "Range"), ("fps", "Frame rate"), ("api", "API requests"), ("uptime", "Running for")))
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -248,7 +248,7 @@ your home, click the numbers), pick an airport, or use your location. Then press
 <div class="row"><div><label for="source">Source</label>{source_select("source", False)}</div>
 <div><label for="fallback_source">Backup</label>{source_select("fallback_source", True)}</div></div>
 <div class="hint">The backup is used while the source fails; the source is retried every 2 minutes.</div>
-{number("poll_seconds", "Update every", "Seconds between downloads. The APIs allow one request per second.", "1", " (s)")}
+{number("poll_seconds", "Update every", "Seconds between downloads: one request each time (two if the source fails and the backup is tried). adsb.fi allows at most 1 request per second; adsb.lol sets its limit by load. Changing the range never adds a request.", "1", " (s)")}
 </section>
 <section><h2>Display</h2>
 {check("show_ground", "Show aircraft and vehicles on the ground")}

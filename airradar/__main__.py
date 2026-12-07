@@ -20,7 +20,7 @@ from . import __version__  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
-from .feeds import DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
+from .feeds import API, DemoFeed, LiveFeed, ReplayFeed  # noqa: E402
 from .render import Renderer  # noqa: E402
 from .traffic import Home  # noqa: E402
 
@@ -125,6 +125,16 @@ def start_web(args, cfg, config_path, get_status):
         log.warning("Settings page not started on port %d: %s", port, e)
         return None
     return web
+
+
+def api_line(cfg):
+    a = API.summary()
+    if not a["total"]:
+        return "none yet"
+    per = f" ({a['by_source']})" if "," in a["by_source"] else ""
+    err = f", {a['errors']} failed" if a["errors"] else ""
+    return (f"{a['last_hour']} in the last hour{per}{err}; "
+            f"normal is {3600 / cfg['poll_seconds']:.0f}/hour")
 
 
 def fmt_duration(s):
@@ -274,6 +284,7 @@ def main(argv=None):
                     "range": f"{range_km:g} km",
                     "fps": f"{fps_now:.1f}" if fps_now else "measuring",
                     "uptime": fmt_duration(t1 - started),
+                    "api": api_line(cfg),
                 }
             if args.benchmark:
                 if t1 - started >= args.benchmark:
@@ -281,7 +292,8 @@ def main(argv=None):
                     break
                 continue
             if t1 - stats.t0 >= STATS_EVERY_S:
-                log.info("%s; %d aircraft; source %s", stats.line(t1), len(shown), feed.status.label)
+                log.info("%s; %d aircraft; source %s; %s", stats.line(t1), len(shown),
+                         feed.status.label, api_line(cfg))
                 stats.reset(t1)
             next_frame += frame_s
             delay = next_frame - time.monotonic()

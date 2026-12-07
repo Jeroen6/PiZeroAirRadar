@@ -13,6 +13,7 @@ import math
 import random
 import threading
 import time
+from collections import Counter, deque
 
 from . import __version__
 from .traffic import parse
@@ -27,9 +28,52 @@ SOURCES = {
 }
 USER_AGENT = f"PiZeroAirRadar/{__version__} (personal hobby display)"
 PRIMARY_RETRY_S = 120.0
+# adsb.fi allows 1 request/s on its public endpoints; never go faster than this
+# between any two requests, whatever the settings.
+MIN_GAP_S = 1.1
 # Fetch a bit beyond the outer ring so aircraft about to enter show on the rim.
 FETCH_FACTOR = 1.5
 KM_PER_NM = 1.852
+
+
+class ApiCounter:
+    """Every request to an online API, counted for the whole process (it
+    survives feed restarts when settings change), and the pacing between them."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.recent = deque()          # monotonic times of requests in the last hour
+        self.by_source = Counter()
+        self.errors = 0
+        self.total = 0
+        self.last = None               # monotonic time of the last request
+        self.last_cycle = None         # ... and of the last scheduled poll
+
+    def record(self, label, ok):
+        now = time.monotonic()
+        with self.lock:
+            self.total += 1
+            self.by_source[label] += 1
+            if not ok:
+                self.errors += 1
+            self.recent.append(now)
+            self.last = now
+
+    def last_hour(self, now=None):
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            while self.recent and now - self.recent[0] > 3600:
+                self.recent.popleft()
+            return len(self.recent)
+
+    def summary(self):
+        n = self.last_hour()
+        with self.lock:
+            per = ", ".join(f"{k} {v}" for k, v in self.by_source.most_common())
+            return {"last_hour": n, "total": self.total, "errors": self.errors, "by_source": per}
+
+
+API = ApiCounter()
 
 
 class Status:
@@ -56,8 +100,9 @@ class _Feed(threading.Thread):
         self.version = 0
 
     def set_radius_km(self, km):
+        # Used from the next scheduled poll: changing the range never causes
+        # an extra API request.
         self.radius_km = km
-        self._wake.set()
 
     def stop(self):
         self._stop.set()
@@ -91,11 +136,21 @@ class _Http:
     """One kept-alive HTTPS connection per host: a new TLS handshake every
     5 s costs a single-core Pi Zero noticeable CPU."""
 
-    def __init__(self, host):
+    def __init__(self, host, label):
         self.host = host
+        self.label = label
         self.conn = None
 
     def get_json(self, path):
+        ok = False
+        try:
+            data = self._get_json(path)
+            ok = True
+            return data
+        finally:
+            API.record(self.label, ok)
+
+    def _get_json(self, path):
         for attempt in (1, 2):
             if self.conn is None:
                 self.conn = http.client.HTTPSConnection(self.host, timeout=10)
@@ -140,7 +195,7 @@ class LiveFeed(_Feed):
         super().__init__(home, radius_km, SOURCES[order[0]][0])
         self.order = order
         self.poll_s = cfg["poll_seconds"]
-        self.http = {name: _Http(SOURCES[name][1]) for name in order}
+        self.http = {name: _Http(SOURCES[name][1], SOURCES[name][0]) for name in order}
         self.primary_failed_at = None
         self.record = open(record_path, "a", encoding="utf-8") if record_path else None
 
@@ -149,12 +204,21 @@ class LiveFeed(_Feed):
                         and time.monotonic() - self.primary_failed_at < PRIMARY_RETRY_S)
         return self.order[1:] + self.order[:1] if primary_down and len(self.order) > 1 else self.order
 
+    def _wait_until(self, t):
+        delay = t - time.monotonic()
+        return delay <= 0 or self._sleep(delay)
+
     def run(self):
         while not self._stop.is_set():
-            started = time.monotonic()
+            # Keep the poll interval even across feed restarts (new settings).
+            if API.last_cycle is not None and not self._wait_until(API.last_cycle + self.poll_s):
+                break
+            started = API.last_cycle = time.monotonic()
             nm = max(1, math.ceil(self.radius_km * FETCH_FACTOR / KM_PER_NM))
             errors = []
             for name in self._try_order():
+                if API.last is not None and not self._wait_until(API.last + MIN_GAP_S):
+                    return
                 label, _, template = SOURCES[name]
                 path = template.format(lat=self.home.lat, lon=self.home.lon, nm=nm)
                 try:
