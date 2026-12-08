@@ -2,7 +2,7 @@
 
 If the Pi has no network some time after boot, or when asked (quick menu on
 the screen, or the settings page), it opens its own Wi-Fi network
-"AirRadar-setup" with a password shown on the round screen. A phone that
+"AirRadar-setup-XXXX" (last digits of the MAC) with a password shown on the round screen. A phone that
 joins it is sent to the setup page (captive portal), where you pick your
 Wi-Fi and enter its password; the Pi then leaves setup mode and joins it.
 
@@ -23,7 +23,22 @@ log = logging.getLogger(__name__)
 
 IFACE = "wlan0"
 AP_NAME = "airradar-setup"      # NetworkManager connection name
-AP_SSID = "AirRadar-setup"
+
+
+def _setup_ssid():
+    """AirRadar-setup-89AB: the last 4 hex digits of this Pi's Wi-Fi MAC address,
+    so two radars (or a neighbour's) never share a setup network name."""
+    try:
+        with open(f"/sys/class/net/{IFACE}/address") as f:
+            mac = f.read().strip().replace(":", "")
+        if len(mac) == 12:
+            return f"AirRadar-setup-{mac[-4:].upper()}"
+    except OSError:
+        pass
+    return "AirRadar-setup"
+
+
+AP_SSID = _setup_ssid()
 AP_IP = "10.42.0.1"             # NetworkManager's default for shared connections
 NO_NETWORK_AFTER_S = 90.0       # after boot: start setup when still offline by then
 RETRY_KNOWN_EVERY_S = 300.0     # in setup with nobody connected: try saved networks again
@@ -264,9 +279,11 @@ class WifiManager(threading.Thread):
             "ssid", AP_SSID, "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
             "ipv4.method", "shared", "ipv6.method", "disabled",
             "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", self.password,
-            # WPA2 only: the Zero W's Wi-Fi chip has trouble with WPA3/PMF in AP mode.
-            "wifi-sec.proto", "rsn", "wifi-sec.pairwise", "ccmp", "wifi-sec.group", "ccmp",
-            "wifi-sec.pmf", "disable",
+            # Nothing else pinned (protocol, ciphers, PMF). On the Zero W, iPhones
+            # fail any WPA2 (RSN) AP after handshake message 3/4 and report
+            # "incorrect password", also with only proto rsn set. NetworkManager's
+            # defaults give a WPA1/TKIP beacon here, which iPhones and Windows
+            # join. Weaker, but it is a short-lived setup network.
             # No WPS: with it Windows asks for an 8-digit router PIN instead of the
             # password. Needs NetworkManager 1.32+ (Bookworm has 1.42).
             "wifi-sec.wps-method", "disabled")

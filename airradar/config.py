@@ -40,7 +40,7 @@ DEFAULTS = {
     # Turn the picture clockwise for a display mounted rotated in its case:
     # 0, 90, 180 or 270. Taps are turned with it.
     "rotation": 0,
-    # Open the AirRadar-setup Wi-Fi when there is no network after boot, or on
+    # Open the AirRadar-setup-XXXX Wi-Fi when there is no network after boot, or on
     # request from the quick menu or settings page (Pi with NetworkManager only).
     "wifi_setup": True,
     # Updates from GitHub (sudo airradar-update, or the settings page):

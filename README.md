@@ -86,9 +86,9 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 
 ### Wi-Fi setup
 
-If the radar has no network 90 seconds after it starts (new place, new router, changed password), it opens its own Wi-Fi network, **AirRadar-setup**. The round screen shows a QR code, the network name, its password (8 digits, new each time) and the steps:
+If the radar has no network 90 seconds after it starts (new place, new router, changed password), it opens its own Wi-Fi network, **AirRadar-setup-XXXX** (XXXX: the last four characters of the Pi's Wi-Fi MAC address, so each radar has its own). The round screen shows a QR code, the network name, its password (8 digits, made once per radar and kept) and the steps:
 
-1. Scan the QR code with your phone's camera to join, or join **AirRadar-setup** with that password by hand.
+1. Scan the QR code with your phone's camera to join, or join **AirRadar-setup-XXXX** with that password by hand.
 2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
 3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
 
@@ -124,7 +124,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `details_seconds` | 10 | How long the details panel stays |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
 | `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
-| `wifi_setup` | true | Open the AirRadar-setup network when offline after boot or on request |
+| `wifi_setup` | true | Open the AirRadar-setup-XXXX network when offline after boot or on request |
 | `web_port` | 80 | Settings page port; 0 turns the page off |
 
 Useful commands on the Pi:
