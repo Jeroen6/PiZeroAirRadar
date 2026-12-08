@@ -211,13 +211,15 @@ function locate(){
    p=>setLoc(p.coords.latitude,p.coords.longitude,'Location of this device (within '+Math.round(p.coords.accuracy)+' m).'),
    ()=>ipLocate(),{enableHighAccuracy:true,timeout:15000});
  }else ipLocate();}
-async function post(url){const r=await fetch(url,{method:'POST'});return r.json();}
+function updChannel(){const c=document.querySelector('input[name=update_channel]:checked');return c?c.value:'';}
+async function post(url){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'channel='+encodeURIComponent(updChannel())});return r.json();}
 async function checkUpdate(){
  $('updmsg').textContent='Checking GitHub...';$('updinst').hidden=true;
  try{const d=await post('/update/check');
   if(d.error){$('updmsg').textContent=d.error;$('updmsg').className='hint caution-text';return;}
   $('updmsg').className='hint';
-  $('updmsg').textContent=d.update?('NEW: '+d.latest+' (running '+d.current+')'):('UP TO DATE: '+d.current);
+  const ch=(d.channel||'').toUpperCase();
+  $('updmsg').textContent=d.update?('NEW '+ch+': '+d.latest+' (running '+d.current+')'):('UP TO DATE ('+ch+'): '+d.current);
   if(d.update){$('updinst').hidden=false;$('updinst').textContent='INSTALL '+d.latest;}}
  catch(e){$('updmsg').textContent='Check failed.';}}
 async function installUpdate(){
@@ -604,9 +606,21 @@ class WebServer:
                 if not 0 <= length <= MAX_BODY:
                     return self._send(413, "Too large", "text/plain")
                 form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+                # The channel picked on the page counts at once, also before SAVE.
+                channel = (form.get("channel") or [""])[0]
+                if channel not in ("stable", "alpha"):
+                    channel = None
                 if path == "/update/check":
-                    return self._send(200, json.dumps(update.check()), "application/json")
+                    return self._send(200, json.dumps(update.check(channel)), "application/json")
                 if path == "/update/install":
+                    cfg = server.current()
+                    if channel and cfg.get("update_channel") != channel:
+                        cfg["update_channel"] = channel   # the updater service reads it from the config file
+                        try:
+                            server.save(cfg)
+                        except OSError as e:
+                            return self._send(200, json.dumps({"error": f"could not save the channel: {e}"}),
+                                              "application/json")
                     err = update.start_install()
                     return self._send(200, json.dumps({"error": err} if err else {"started": True}),
                                       "application/json")

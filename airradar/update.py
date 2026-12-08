@@ -30,12 +30,14 @@ def available():
     return os.path.exists(UPDATER) and os.path.isdir("/opt/pizeroairradar/src/.git")
 
 
-def check():
-    """{"current", "latest", "update": bool} or {"error": ...}. Takes a few seconds (git fetch)."""
+def check(channel=None):
+    """{"current", "latest", "update": bool} or {"error": ...}. Takes a few seconds (git ls-remote).
+    channel: "stable" or "alpha"; None uses the saved setting."""
     if not available():
         return {"error": "Updates need the radar's git checkout: install from a git clone."}
     try:
-        r = subprocess.run(["/usr/bin/python3", UPDATER, "--check", "--json"],
+        r = subprocess.run(["/usr/bin/python3", UPDATER, "--check", "--json"]
+                           + ([f"--{channel}"] if channel in ("stable", "alpha") else []),
                            capture_output=True, text=True, timeout=120)
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as e:
