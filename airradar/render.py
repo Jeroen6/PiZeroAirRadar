@@ -20,6 +20,8 @@ RIM_FACTOR = 1.5  # aircraft out to 1.5x range show as a dot on the rim
 TAG_LIMIT = R_FACE - 4
 R_EDGE = 229      # text curved along the bezel, between the ticks and the edge
 EDGE_AT = 225     # bearing of its middle: lower left, between S and W
+CREDIT_AT = 135   # data source + aircraft count: lower right, between E and S
+EDGE_SIZE = 17    # bezel text size (fills the band between the ring and the edge)
 
 C = {
     "outside": (0, 0, 0),
@@ -215,6 +217,7 @@ class Renderer:
         self.bg = None
         self.bg_cache = {}
         self.edge = home_edge_text(cfg)   # text along the bezel
+        self._credit_cache = (None, None, None)   # (text, surface, rect)
         self.range_km = None
         self.prev_rects = []
         self.full = True
@@ -254,18 +257,36 @@ class Renderer:
             if self.range_km is not None:
                 self.set_range(self.range_km, toast=False)
 
-    def _edge_text(self, bg, text):
-        """Text along the bottom of the bezel, reading left to right, tops to the centre."""
-        glyphs = [self.text.render(ch, 15, C["label"], "sans") for ch in text]
+    def _arc(self, text, at, color):
+        """Text curved along the bottom of the bezel, centred on bearing `at`,
+        reading left to right with the tops towards the centre.
+        Returns (surface with alpha, rect)."""
+        glyphs = [self.text.render(ch, EDGE_SIZE, color, "sans") for ch in text]
         total = sum(g.get_width() for g in glyphs)
-        deg = EDGE_AT + math.degrees(total / 2 / R_EDGE)   # bearing decreases left to right
+        deg = at + math.degrees(total / 2 / R_EDGE)   # bearing decreases left to right
+        parts = []
         for g in glyphs:
             half = math.degrees(g.get_width() / 2 / R_EDGE)
             deg -= half
-            if g.get_width() and not g.get_bounding_rect().size == (0, 0):
+            if g.get_width() and g.get_bounding_rect().size != (0, 0):
                 rg = pygame.transform.rotozoom(g, 180 - deg, 1)
-                bg.blit(rg, rg.get_rect(center=polar(R_EDGE, deg)))
+                parts.append((rg, rg.get_rect(center=polar(R_EDGE, deg))))
             deg -= half
+        if not parts:
+            return None, pygame.Rect(0, 0, 0, 0)
+        rect = parts[0][1].unionall([r for _, r in parts[1:]])
+        surf = pygame.Surface(rect.size, pygame.SRCALPHA)
+        for rg, r in parts:
+            surf.blit(rg, r.move(-rect.x, -rect.y))
+        return surf, rect
+
+    def _credit(self, label, count):
+        """Data credit (required by adsb.fi's terms) and aircraft count on the bezel.
+        Built only when the text changes; drawn each frame like any other overlay."""
+        text = f"{label}  \u00b7  {count}"
+        if self._credit_cache[0] != text:
+            self._credit_cache = (text,) + self._arc(text, CREDIT_AT, C["label"])
+        return self._credit_cache[1], self._credit_cache[2]
 
     def _background(self, km):
         bg = pygame.Surface((W, H))
@@ -291,7 +312,9 @@ class Renderer:
         pygame.draw.line(bg, C["ring"], (CX - 4, CY), (CX + 4, CY))
         pygame.draw.line(bg, C["ring"], (CX, CY - 4), (CX, CY + 4))
         if self.edge:
-            self._edge_text(bg, self.edge)
+            surf, rect = self._arc(self.edge, EDGE_AT, C["label"])
+            if surf is not None:
+                bg.blit(surf, rect)
         return bg
 
     # --- per frame ----------------------------------------------------------
@@ -399,11 +422,11 @@ class Renderer:
             frame.blit(s, r)
             add(r)
 
-        # Footer: data credit (required by adsb.fi's terms) and aircraft count.
-        s = self.text.render(f"{status.label}  ·  {len(inside)}", 17, C["dim"])
-        r = s.get_rect(center=(CX, H - 34))
-        frame.blit(s, r)
-        add(r)
+        # Data credit (required by adsb.fi's terms) and aircraft count, along the bezel.
+        s, r = self._credit(status.label, len(inside))
+        if s is not None:
+            frame.blit(s, r)
+            add(r)
 
         if self.menu is not None:
             if now > self.menu.until:

@@ -82,7 +82,7 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
 - API budget: one request per poll (default every 5 s, so 720 an hour), plus one to the backup when the source fails. Changing the range never adds a request; the next scheduled poll uses the new radius. Saving settings keeps the poll spacing, and any two requests are at least 1.1 s apart (adsb.fi allows 1 per second). The count is on the settings page and in the log every minute.
 - adsb.lol daily limit: 500 requests a day per IP without a key, 1,000 with a free key, 7,200 for feeders ([docs](https://www.adsb.lol/docs); over the limit it answers 429). The radar uses at most 90% of it, counted over the last 24 h and kept across restarts: as a backup it runs at full speed for a short outage of adsb.fi (about 5 minutes), then about one request every 3 minutes (1.5 with a key). A 429 pauses it for as long as adsb.lol asks. Put a key in the settings page (sent as `x-api-key`); for a feeder key also set the daily limit.
-- No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use is shown at the bottom.
+- No network or no data: the screen says so and keeps retrying. If adsb.fi fails the app switches to adsb.lol and retries adsb.fi every 2 minutes; the source in use and the aircraft count are shown along the lower-right edge.
 
 ### Wi-Fi setup
 
