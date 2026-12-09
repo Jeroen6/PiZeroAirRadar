@@ -20,6 +20,7 @@
   "trail_seconds": 120,
   "fps": 10,
   "details_seconds": 10,
+  "santa": true,
   "touch_swap_xy": false,
   "touch_invert_x": false,
   "touch_invert_y": false,

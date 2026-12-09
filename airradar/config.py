@@ -33,6 +33,9 @@ DEFAULTS = {
     "trail_seconds": 120,
     "fps": 10,
     "details_seconds": 10,
+    # Christmas Eve: on 24 December from sunset to midnight a sleigh called SANTA
+    # flies through the radar (drawn locally, no extra requests).
+    "santa": True,
     # Only needed if touch turns out mirrored or rotated in the case.
     "touch_swap_xy": False,
     "touch_invert_x": False,
@@ -168,7 +171,7 @@ def normalize(data):
         bad("update_channel", "must be stable or alpha")
     if cfg["auto_update_every"] not in ("daily", "weekly", "monthly"):
         bad("auto_update_every", "must be daily, weekly or monthly")
-    for key in ("auto_update", "trails", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    for key in ("auto_update", "trails", "santa", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors
 

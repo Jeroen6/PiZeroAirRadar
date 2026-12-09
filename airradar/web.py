@@ -96,7 +96,7 @@ def form_to_config(form, current):
     data["auto_update_every"] = one("auto_update_every", current.get("auto_update_every", "weekly"))
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
-    for key in ("auto_update", "trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    for key in ("auto_update", "trails", "show_ground", "santa", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         data[key] = one(key) == "on"
     cfg, errs = normalize(data)
     for key, msg in errs.items():
@@ -395,6 +395,7 @@ Status above shows what it has used.</div>
 <section><h2>DISPLAY</h2>
 {toggle("trails", "TRAILS")}
 {toggle("show_ground", "GND TRAFFIC")}
+{toggle("santa", "SANTA ON 24 DEC")}
 <div class="grid">
 {number("trail_seconds", "Trail length", "10", " (s)")}
 {number("vector_seconds", "Speed vector", "5", " (s)")}

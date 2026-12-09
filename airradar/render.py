@@ -68,6 +68,46 @@ def fmt_km(v):
     return f"{v:g}" if v >= 1 else f"{v:.1f}"
 
 
+# Santa's sleigh (24 December only, see santa.py): a small sprite drawn once.
+SANTA = {"sleigh": (215, 35, 40), "runner": (255, 205, 60), "deer": (185, 125, 70),
+         "antler": (215, 175, 110), "rein": (205, 175, 95), "gift": (40, 190, 90),
+         "face": (240, 200, 170), "beard": (255, 255, 255), "nose": (255, 40, 30)}
+SLEIGH_W, SLEIGH_H = 40, 22
+SLEIGH_NOSE = (38, 8)   # Rudolph's nose, in the right-facing sprite before scaling
+SLEIGH_SCALE = 1.5
+
+
+def _sleigh_sprite(right):
+    s = pygame.Surface((SLEIGH_W, SLEIGH_H), pygame.SRCALPHA)
+    k = SANTA
+    # runner with a curl at the front, and its struts
+    pygame.draw.lines(s, k["runner"], False, [(1, 19), (18, 19), (21, 16)], 2)
+    for x in (5, 14):
+        pygame.draw.line(s, k["runner"], (x, 16), (x, 19))
+    # sleigh body with a high back
+    pygame.draw.polygon(s, k["sleigh"], [(2, 10), (18, 11), (16, 16), (4, 16)])
+    s.fill(k["sleigh"], (2, 5, 4, 11))
+    # Santa: red coat, face, beard; a present beside him
+    pygame.draw.circle(s, k["sleigh"], (9, 8), 3)
+    pygame.draw.circle(s, k["face"], (9, 4), 2)
+    s.fill(k["beard"], (8, 6, 3, 2))
+    s.fill(k["gift"], (12, 6, 5, 5))
+    pygame.draw.line(s, k["runner"], (14, 6), (14, 10))
+    # reins to the reindeer
+    pygame.draw.line(s, k["rein"], (18, 12), (27, 10))
+    # reindeer: body, legs, neck, head, antlers
+    pygame.draw.ellipse(s, k["deer"], (25, 8, 10, 5))
+    for top, bottom in (((27, 12), (25, 17)), ((28, 12), (29, 17)), ((33, 12), (32, 17)), ((34, 12), (36, 16))):
+        pygame.draw.line(s, k["deer"], top, bottom)
+    pygame.draw.line(s, k["deer"], (34, 9), (36, 6), 2)
+    pygame.draw.circle(s, k["deer"], (36, 6), 2)
+    for line in (((35, 4), (33, 1)), ((33, 2), (32, 0)), ((37, 4), (38, 1))):
+        pygame.draw.line(s, k["antler"], *line)
+    # Drawn small in whole pixels, shown 1.5x smoothed: softer, and big enough to spot.
+    s = pygame.transform.smoothscale(s, (round(SLEIGH_W * SLEIGH_SCALE), round(SLEIGH_H * SLEIGH_SCALE)))
+    return s if right else pygame.transform.flip(s, True, False)
+
+
 class Text:
     """Font and rendered-text cache (font.render is the slow part)."""
 
@@ -236,6 +276,7 @@ class Renderer:
         self._trail_key = None       # what the trail layer was drawn for
         self.layer = None            # background + trails: what moved things are erased to
         self.menu = None             # on-screen quick menu (Menu) while open
+        self._sleigh_sprites = {}    # facing right -> sprite (24 December only)
 
     # --- background ---------------------------------------------------------
     def set_range(self, km, now=None, toast=True):
@@ -376,12 +417,16 @@ class Renderer:
                 end = (sx + a.vx * vec_s * ppk, sy - a.vy * vec_s * ppk)
                 add(pygame.draw.aaline(frame, C["vector"], (sx, sy), end))
 
-        obstacles = [pygame.Rect(round(x) - 9, round(y) - 9, 18, 18) for x, y in pos.values()]
+        obstacles = [pygame.Rect(round(x) - 9, round(y) - 9, 18, 18) for h, (x, y) in pos.items() if h != "santa"]
+        if "santa" in pos:   # keep other labels off the whole sleigh
+            sleigh = pygame.Rect(0, 0, round(SLEIGH_W * SLEIGH_SCALE), round(SLEIGH_H * SLEIGH_SCALE))
+            sleigh.center = tuple(round(v) for v in pos["santa"])
+            obstacles.append(sleigh)
         placed = []
         hits = []
         for a in inside:
             sx, sy = pos[a.hex]
-            add(self._symbol(frame, a, sx, sy))
+            add(self._symbol(frame, a, sx, sy, now))
             tag = self._tag_surface(a)
             r = self._place_tag(a.hex, sx, sy, tag.get_size(), obstacles, placed)
             if r is not None:  # no free spot: symbol only (tap it for details)
@@ -478,7 +523,24 @@ class Renderer:
                     start = i
         return layer
 
-    def _symbol(self, frame, a, sx, sy):
+    def _sleigh(self, frame, a, sx, sy, now):
+        """Santa's sleigh and reindeer, facing left or right with the flight.
+        Two cached sprites; only Rudolph's nose is drawn per frame (it blinks)."""
+        right = a.vx >= 0
+        s = self._sleigh_sprites.get(right)
+        if s is None:
+            s = self._sleigh_sprites[right] = _sleigh_sprite(right)
+        r = s.get_rect(center=(round(sx), round(sy)))
+        frame.blit(s, r)
+        if now % 1.0 < 0.6:
+            nx = SLEIGH_NOSE[0] * SLEIGH_SCALE
+            nx = r.left + round(nx if right else r.width - 1 - nx)
+            pygame.draw.circle(frame, SANTA["nose"], (nx, r.top + round(SLEIGH_NOSE[1] * SLEIGH_SCALE)), 3)
+        return r
+
+    def _symbol(self, frame, a, sx, sy, now=0.0):
+        if getattr(a, "santa", False):
+            return self._sleigh(frame, a, sx, sy, now)
         if a.track is None or not (a.vx or a.vy):
             color = C["plane_still"] if a.track is None else C["plane"]
             return pygame.draw.circle(frame, color, (round(sx), round(sy)), 4)
@@ -493,7 +555,10 @@ class Renderer:
         return r.inflate(2, 2)
 
     def _tag_surface(self, a):
-        alt = "GND" if a.ground else ("" if a.alt_m is None else f"{round(a.alt_m, -1):.0f} m")
+        if getattr(a, "santa", False):
+            alt = f"{a.alt_m:.0f} m"
+        else:
+            alt = "GND" if a.ground else ("" if a.alt_m is None else f"{round(a.alt_m, -1):.0f} m")
         line2 = " ".join(p for p in (a.type, alt) if p)
         key = (a.label(), line2)
         s = self.tag_cache.get(key)
@@ -514,10 +579,11 @@ class Renderer:
     def _place_tag(self, hexid, sx, sy, size, obstacles, placed):
         w, h = size
         x, y = round(sx), round(sy)
-        candidates = [(x + 11, y - h + 2), (x + 11, y - 2), (x - 11 - w, y - h + 2),
-                      (x - 11 - w, y - 2), (x - w // 2, y - 12 - h), (x - w // 2, y + 12)]
+        ox, oy = (32, 18) if hexid == "santa" else (11, 12)   # the sleigh is wider than a symbol
+        candidates = [(x + ox, y - h + 2), (x + ox, y - 2), (x - ox - w, y - h + 2),
+                      (x - ox - w, y - 2), (x - w // 2, y - oy - h), (x - w // 2, y + oy)]
         own = pygame.Rect(x - 9, y - 9, 18, 18)
-        pref = self.tag_pref.get(hexid, 0)
+        pref = self.tag_pref.get(hexid, 4 if hexid == "santa" else 0)
         order = [pref] + [i for i in range(len(candidates)) if i != pref]
         for i in order:
             r = pygame.Rect(candidates[i], size)
@@ -576,6 +642,8 @@ class Renderer:
             spd + trk,
             f"{a.dist:.1f} km at {a.bearing:03.0f}°" + (f"   sq {a.squawk}" if a.squawk else ""),
         ]
+        if getattr(a, "santa", False):
+            lines[1] = f"Alt {a.alt_m:,.0f} m".replace(",", " ") + "   cargo: presents"
         y = 36
         for line in lines:
             if line:

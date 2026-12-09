@@ -23,6 +23,7 @@ from .config import (State, default_config_path, default_state_path, load_config
 from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import API, BUDGET, DemoFeed, LiveFeed, ReplayFeed, adsblol_limit, fmt_wait  # noqa: E402
 from .render import Menu, Renderer, home_edge_text  # noqa: E402
+from .santa import SantaWatch  # noqa: E402
 from .traffic import Home, Trails  # noqa: E402
 
 log = logging.getLogger("airradar")
@@ -50,6 +51,7 @@ def parse_args(argv):
                    help="settings page port (default: config web_port, 8080 in a desktop window; 0 = off)")
     p.add_argument("--benchmark", type=float, metavar="SECONDS",
                    help="draw as fast as possible for SECONDS, print frame times, exit")
+    p.add_argument("--santa", action="store_true", help="fly the 24 December easter egg now (testing)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -188,6 +190,7 @@ def main(argv=None):
     rotator = Rotator(cfg["rotation"])
     feed = make_feed(args, cfg, home, range_km)
     feed.start()
+    santa = SantaWatch(force=args.santa)
 
     started = time.monotonic()
     status = {}  # shown on the settings page; replaced (not mutated) once a second
@@ -274,6 +277,7 @@ def main(argv=None):
                         cfg["touch_swap_xy"], cfg["touch_invert_x"], cfg["touch_invert_y"])
                 frame_s = 1.0 / cfg["fps"]
                 rotator = Rotator(cfg["rotation"])
+                santa.next_check = 0.0   # the santa switch or home may have changed
                 log.info("New settings: home %.4f, %.4f; range %g km; presets %s; source %s; rotation %d",
                          cfg["latitude"], cfg["longitude"], range_km, presets, cfg["source"], cfg["rotation"])
 
@@ -361,6 +365,9 @@ def main(argv=None):
                 trails.update(latest)
             age = feed.status.age(t0)
             shown = aircraft if age is not None and age < DROP_STALE_S else []
+            sleigh = santa.get(t0, cfg, range_km)   # 24 December, sunset to midnight
+            if sleigh is not None:
+                shown = shown + [sleigh]
 
             # While the quick settings menu is open, the bezel shows the version and
             # the address of the settings page instead of the home position.
