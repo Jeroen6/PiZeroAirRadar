@@ -22,7 +22,7 @@ from .config import (State, default_config_path, default_state_path, load_config
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import API, BUDGET, DemoFeed, LiveFeed, ReplayFeed, adsblol_limit, fmt_wait  # noqa: E402
-from .render import Menu, Renderer, home_edge_text  # noqa: E402
+from .render import R_FACE, R_RING, Menu, Renderer, home_edge_text  # noqa: E402
 from .santa import SantaWatch  # noqa: E402
 from .traffic import Home, Trails  # noqa: E402
 
@@ -359,13 +359,15 @@ def main(argv=None):
                         state.set("range_km", range_km)
                         log.info("Range %g km", range_km)
 
+            sleigh = santa.get(t0, cfg, range_km)   # 24 December, sunset to midnight, now and then
             version, latest = feed.get()
             if version != last_version:
                 last_version, aircraft = version, latest
-                trails.update(latest)
+                # His trail grows per poll like the rest, from where he crosses the face's edge.
+                inside = sleigh is not None and sleigh.dist <= range_km * R_FACE / R_RING
+                trails.update(latest + [sleigh] if inside else latest)
             age = feed.status.age(t0)
             shown = aircraft if age is not None and age < DROP_STALE_S else []
-            sleigh = santa.get(t0, cfg, range_km)   # 24 December, sunset to midnight
             if sleigh is not None:
                 shown = shown + [sleigh]
 

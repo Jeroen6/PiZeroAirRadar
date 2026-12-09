@@ -122,7 +122,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `trails`, `trail_seconds` | true, 120 | Show trails, and how far back they go |
 | `fps` | 10 | Frame rate target |
 | `details_seconds` | 10 | How long the details panel stays |
-| `santa` | true | On 24 December, from sunset at the home position until midnight (the Pi's local time), a sleigh called SANTA flies through the radar; tap it. Drawn on the Pi, no extra requests. Test it any day with `--santa` |
+| `santa` | true | On 24 December, from sunset at the home position until midnight (the Pi's local time), a sleigh called SANTA flies through the radar every 4 to 10 minutes, turned to its track and with a trail like other traffic; tap it. Drawn on the Pi, no extra requests. Test it any day with `--santa` (he then comes back after 20 to 40 s) |
 | `touch_swap_xy`, `touch_invert_x`, `touch_invert_y` | false | Only if taps land in the wrong place |
 | `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
 | `wifi_setup` | true | Open the AirRadar-setup-XXXX network when offline after boot or on request |

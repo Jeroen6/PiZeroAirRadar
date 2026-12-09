@@ -524,18 +524,34 @@ class Renderer:
         return layer
 
     def _sleigh(self, frame, a, sx, sy, now):
-        """Santa's sleigh and reindeer, facing left or right with the flight.
-        Two cached sprites; only Rudolph's nose is drawn per frame (it blinks)."""
+        """Santa's sleigh and reindeer, turned to the track and never upside down:
+        flying west it is mirrored first. Sprites are cached per 10 degrees, so
+        each frame is one blit; only Rudolph's nose is drawn per frame (it blinks)."""
         right = a.vx >= 0
-        s = self._sleigh_sprites.get(right)
+        theta = 90.0 - (90.0 if a.track is None else a.track)   # flight direction, deg anticlockwise from east
+        turn = (theta if right else theta - 180.0 + 360.0) % 360.0
+        turn = round(turn / 10.0) * 10 % 360
+        if turn > 180:
+            turn -= 360                             # -90..90: reindeer stays in front, sleigh upright
+        key = (right, turn)
+        s = self._sleigh_sprites.get(key)
         if s is None:
-            s = self._sleigh_sprites[right] = _sleigh_sprite(right)
+            base = self._sleigh_sprites.get((right, None))
+            if base is None:
+                base = self._sleigh_sprites[(right, None)] = _sleigh_sprite(right)
+            s = self._sleigh_sprites[key] = pygame.transform.rotozoom(base, turn, 1) if turn else base
         r = s.get_rect(center=(round(sx), round(sy)))
         frame.blit(s, r)
         if now % 1.0 < 0.6:
-            nx = SLEIGH_NOSE[0] * SLEIGH_SCALE
-            nx = r.left + round(nx if right else r.width - 1 - nx)
-            pygame.draw.circle(frame, SANTA["nose"], (nx, r.top + round(SLEIGH_NOSE[1] * SLEIGH_SCALE)), 3)
+            w, h = SLEIGH_W * SLEIGH_SCALE, SLEIGH_H * SLEIGH_SCALE
+            dx = SLEIGH_NOSE[0] * SLEIGH_SCALE - w / 2
+            dy = SLEIGH_NOSE[1] * SLEIGH_SCALE - h / 2
+            if not right:
+                dx = -dx
+            t = math.radians(turn)                  # rotate the nose with the sprite (screen y is down)
+            nx = dx * math.cos(t) + dy * math.sin(t)
+            ny = -dx * math.sin(t) + dy * math.cos(t)
+            pygame.draw.circle(frame, SANTA["nose"], (round(sx + nx), round(sy + ny)), 3)
         return r
 
     def _symbol(self, frame, a, sx, sy, now=0.0):
