@@ -353,9 +353,11 @@ appear on the round screen; tap it to cancel. Also in the quick menu: hold a fin
         f'{" checked" if ogn_types.intersection(codes) else ""}> {e(label)}</label>'
         for label, codes in ogn_mod.TYPE_CHOICES)
     client = ogn_mod.client_version()
-    client_note = (f"ogn-client {e(client)} is installed." if client else
-                   "ogn-client is not installed yet: the radar downloads it from PyPI (about 40 kB) "
-                   "when you switch OGN on and save.")
+    # ogn-client is AGPL-3.0: it is not shipped with the radar, only installed when OGN is switched on.
+    client_note = ('OGN beacons are decoded by <a href="https://github.com/glidernet/python-ogn-client" '
+                   'target="_blank" rel="noopener">ogn-client</a>, licensed AGPL-3.0, so it is not included '
+                   "with the radar: it is installed from PyPI (about 40 kB) when you switch OGN on and save. "
+                   + (f"Installed: ogn-client {e(client)}." if client else "Not installed yet."))
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -465,7 +467,8 @@ is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</di
 <button type="submit" class="save">SAVE</button>
 </form>
 <footer>PiZeroAirRadar {e(update.version())} &middot; aircraft data adsb.fi / adsb.lol &middot;
-gliders <a href="https://www.glidernet.org/ogn-data-usage" target="_blank" rel="noopener">OGN</a> (ODbL) &middot;
+gliders <a href="https://www.glidernet.org/ogn-data-usage" target="_blank" rel="noopener">OGN</a> (ODbL),
+decoded by ogn-client (AGPL-3.0, installed on demand, not included) &middot;
 airports <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> &middot; font B612</footer>
 </main><script>{JS}</script></body></html>"""
 
