@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import airports
+from . import ogn as ogn_mod
 from .feeds import adsblol_limit
 from . import update
 from . import wifi as wifi_mod
@@ -96,11 +97,17 @@ def form_to_config(form, current):
     data["auto_update_every"] = one("auto_update_every", current.get("auto_update_every", "weekly"))
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
-    for key in ("auto_update", "trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    types = []
+    for v in form.get("ogn_types", []):
+        types += [t for t in v.split(",") if t.strip()]
+    data["ogn_types"] = types
+    for key in ("ogn", "auto_update", "trails", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         data[key] = one(key) == "on"
     cfg, errs = normalize(data)
     for key, msg in errs.items():
         errors["location" if key in ("latitude", "longitude") else key] = msg
+    if cfg["ogn"] and not cfg["ogn_types"]:
+        errors["ogn_types"] = "pick at least one kind of aircraft, or switch OGN off"
     return cfg, errors, raw
 
 
@@ -323,7 +330,8 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
         f'<dt>{e(lbl)}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
         f'{e(str(status.get(k, "")))}</dd>' for k, lbl in (
             ("source", "SOURCE"), ("data_age", "LAST UPD"), ("aircraft", "TFC IN RNG"),
-            ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("budget", "ADSB.LOL 24H"), ("uptime", "RUNNING")))
+            ("range", "RANGE"), ("fps", "FRAME RATE"), ("api", "API REQ"), ("budget", "ADSB.LOL 24H"), ("ogn", "OGN"),
+            ("uptime", "RUNNING")))
     stats += (f'<dt>IP ADDR</dt><dd>{e(local_ip() or "none")}</dd>'
               f'<dt>MAC ADDR</dt><dd>{e(mac_address())}</dd>')
 
@@ -338,6 +346,16 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
  onclick="return confirm('The radar leaves this network and opens its own Wi-Fi, {e(wifi_mod.AP_SSID)}. Continue?')">Start Wi-Fi setup</button>
 <div class="hint" style="color:var(--amber)">CAUTION: THE RADAR LEAVES THIS NETWORK. The password and next steps
 appear on the round screen; tap it to cancel. Also in the quick menu: hold a finger on the screen.</div>"""
+
+    ogn_types = set(cfg["ogn_types"])
+    ogn_checks = "".join(
+        f'<label class="check"><input type="checkbox" name="ogn_types" value="{",".join(map(str, codes))}"'
+        f'{" checked" if ogn_types.intersection(codes) else ""}> {e(label)}</label>'
+        for label, codes in ogn_mod.TYPE_CHOICES)
+    client = ogn_mod.client_version()
+    client_note = (f"ogn-client {e(client)} is installed." if client else
+                   "ogn-client is not installed yet: the radar downloads it from PyPI (about 40 kB) "
+                   "when you switch OGN on and save.")
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -392,6 +410,20 @@ Limit 0 = automatic (500, or 1,000 with a key). The radar uses at most 90% of it
 outage of the main source, then about one request every {86400 / max(1, int(adsblol_limit(cfg) * 0.9)) / 60:.0f} min.
 Status above shows what it has used.</div>
 </section>
+<section><h2>GLIDERS (OGN)</h2>
+{toggle("ogn", "OGN TRAFFIC")}
+<div class="hint">Gliders and other light aircraft from the
+<a href="https://www.glidernet.org/" target="_blank" rel="noopener">Open Glider Network</a>, as a second
+source next to ADS-B: most gliders carry FLARM and no transponder, so adsb.fi never sees them.
+They show in yellow; gliders with a glider symbol and their climb rate. One open connection, no
+requests counted against adsb.fi. {client_note}</div>
+<div class="label">Show these OGN aircraft</div>
+<div>{ogn_checks}</div>
+{err("ogn_types")}
+<div class="hint">Pilots' privacy choices are respected: aircraft that ask not to be tracked never show,
+and aircraft that ask not to be identified (or are not in the OGN device database) show without a name.
+An aircraft that also sends ADS-B shows once, from ADS-B.</div>
+</section>
 <section><h2>DISPLAY</h2>
 {toggle("trails", "TRAILS")}
 {toggle("show_ground", "GND TRAFFIC")}
@@ -433,6 +465,7 @@ is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</di
 <button type="submit" class="save">SAVE</button>
 </form>
 <footer>PiZeroAirRadar {e(update.version())} &middot; aircraft data adsb.fi / adsb.lol &middot;
+gliders <a href="https://www.glidernet.org/ogn-data-usage" target="_blank" rel="noopener">OGN</a> (ODbL) &middot;
 airports <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> &middot; font B612</footer>
 </main><script>{JS}</script></body></html>"""
 

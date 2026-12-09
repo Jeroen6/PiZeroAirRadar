@@ -45,6 +45,10 @@ C = {
     "warn": (255, 195, 70),
     "dim": (120, 145, 165),
     "trail": (165, 170, 180),
+    "ogn": (255, 225, 40),        # OGN traffic (gliders, tow planes): yellow
+    "ogn_still": (255, 240, 150),
+    "climb": (110, 235, 140),
+    "sink": (150, 170, 200),
 }
 # Quick menu and Wi-Fi screen: glass-cockpit colours, same as the settings page.
 K = {
@@ -236,6 +240,7 @@ class Renderer:
         self._trail_key = None       # what the trail layer was drawn for
         self.layer = None            # background + trails: what moved things are erased to
         self.menu = None             # on-screen quick menu (Menu) while open
+        self.extra_credit = ""       # second source on the bezel: "OGN", "OGN?" when it has no data
 
     # --- background ---------------------------------------------------------
     def set_range(self, km, now=None, toast=True):
@@ -372,7 +377,7 @@ class Renderer:
         for a in inside:
             sx, sy = CX + a.x * ppk, CY - a.y * ppk
             pos[a.hex] = (sx, sy)
-            if vec_s and (a.vx or a.vy):
+            if vec_s and (a.vx or a.vy) and a.kind != 1:   # gliders circle: their trail says more
                 end = (sx + a.vx * vec_s * ppk, sy - a.vy * vec_s * ppk)
                 add(pygame.draw.aaline(frame, C["vector"], (sx, sy), end))
 
@@ -423,7 +428,8 @@ class Renderer:
             add(r)
 
         # Data credit (required by adsb.fi's terms) and aircraft count, along the bezel.
-        s, r = self._credit(status.label, len(inside))
+        label = f"{status.label} + {self.extra_credit}" if self.extra_credit else status.label
+        s, r = self._credit(label, len(inside))
         if s is not None:
             frame.blit(s, r)
             add(r)
@@ -479,29 +485,57 @@ class Renderer:
         return layer
 
     def _symbol(self, frame, a, sx, sy):
+        ogn = a.src == "ogn"
         if a.track is None or not (a.vx or a.vy):
-            color = C["plane_still"] if a.track is None else C["plane"]
+            if ogn:
+                color = C["ogn_still"] if a.track is None else C["ogn"]
+            else:
+                color = C["plane_still"] if a.track is None else C["plane"]
             return pygame.draw.circle(frame, color, (round(sx), round(sy)), 4)
         t = math.radians(a.track)
         dx, dy = math.sin(t), -math.cos(t)
+        if ogn and a.kind == 1:
+            return self._glider(frame, sx, sy, dx, dy)
+        color = C["ogn"] if ogn else C["plane"]
         pts = [(sx + dx * 9, sy + dy * 9),
                (sx - dx * 6 - dy * 5, sy - dy * 6 + dx * 5),
                (sx - dx * 3, sy - dy * 3),
                (sx - dx * 6 + dy * 5, sy - dy * 6 - dx * 5)]
-        r = pygame.draw.polygon(frame, C["plane"], pts)
-        pygame.draw.aalines(frame, C["plane"], True, pts)
+        r = pygame.draw.polygon(frame, color, pts)
+        pygame.draw.aalines(frame, color, True, pts)
+        return r.inflate(2, 2)
+
+    @staticmethod
+    def _glider(frame, sx, sy, dx, dy):
+        """Glider outline: long thin wings, short fuselage, small tailplane."""
+        col = C["ogn"]
+        nose = (sx + dx * 6, sy + dy * 6)
+        tail = (sx - dx * 9, sy - dy * 9)
+        wing = (sx + dx * 2, sy + dy * 2)      # wings sit ahead of the middle
+        span = 11
+        r = pygame.draw.line(frame, col, nose, tail, 2)
+        r.union_ip(pygame.draw.line(frame, col, (wing[0] - dy * span, wing[1] + dx * span),
+                                    (wing[0] + dy * span, wing[1] - dx * span), 2))
+        r.union_ip(pygame.draw.line(frame, col, (tail[0] - dy * 4, tail[1] + dx * 4),
+                                    (tail[0] + dy * 4, tail[1] - dx * 4), 2))
         return r.inflate(2, 2)
 
     def _tag_surface(self, a):
         alt = "GND" if a.ground else ("" if a.alt_m is None else f"{round(a.alt_m, -1):.0f} m")
-        line2 = " ".join(p for p in (a.type, alt) if p)
+        climb = ""
+        if a.src == "ogn" and not a.ground and a.vrate_ms is not None:
+            # Climb shows at a glance who is thermalling.
+            climb = f"{a.vrate_ms:+.1f}"
+        line2 = " ".join(p for p in (a.type, alt, climb) if p)
         key = (a.label(), line2)
+        if not key[0]:          # OGN aircraft that is not to be identified: altitude only
+            key = (line2, "")
         s = self.tag_cache.get(key)
         if s is None:
             if len(self.tag_cache) > 300:
                 self.tag_cache.clear()
             l1 = self.text.render(key[0], 18, C["tag"])
-            l2 = self.text.render(line2, 16, C["tag2"]) if line2 else None
+            l2 = self.text.render(key[1], 16, C["tag2"]) if key[1] else None
             w = max(l1.get_width(), l2.get_width() if l2 else 0)
             h = l1.get_height() + (l2.get_height() - 2 if l2 else 0)
             s = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -563,9 +597,11 @@ class Renderer:
         pygame.draw.rect(s, C["panel"], s.get_rect(), border_radius=12)
         pygame.draw.rect(s, C["panel_edge"], s.get_rect(), 2, border_radius=12)
         t = self.text
-        title = t.render(a.label(), 30, C["tag"])
+        title = t.render(a.label() or (a.desc or "unknown").upper(), 30, C["ogn"] if a.src == "ogn" else C["tag"])
         s.blit(title, (14, 8))
         kind = " ".join(p for p in (a.reg if a.reg != a.label() else "", a.desc or a.type) if p)
+        if a.src == "ogn":
+            kind = "OGN" + (f"  {kind}" if kind and a.label() else "")
         alt = "on ground" if a.ground else ("alt ?" if a.alt_m is None else f"{a.alt_m:,.0f} m".replace(",", " "))
         vs = "" if a.vrate_ms is None or a.ground else f"   {a.vrate_ms:+.1f} m/s"
         spd = "speed ?" if a.speed_kmh is None else f"{a.speed_kmh:.0f} km/h"

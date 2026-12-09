@@ -3,6 +3,7 @@
 On the Pi (run by airradar.service):   python3 -m airradar
 On a PC, in a 480x480 window:          py -m airradar --desktop
 Synthetic traffic, measure frame rate: python3 -m airradar --demo 30 --benchmark 30
+Synthetic gliders (OGN) on a PC:        py -m airradar --demo 10 --ogn-demo 12
 """
 import argparse
 import logging
@@ -42,6 +43,11 @@ def parse_args(argv):
     src.add_argument("--demo", type=int, metavar="N", help="N synthetic aircraft instead of live data")
     src.add_argument("--replay", metavar="FILE", help="play a saved API response (.json) or recording (.jsonl)")
     p.add_argument("--record", metavar="FILE", help="also save every live response to FILE (.jsonl)")
+    ogn = p.add_mutually_exclusive_group()
+    ogn.add_argument("--ogn", action="store_true", help="show OGN gliders even when off in the config")
+    ogn.add_argument("--ogn-demo", type=int, metavar="N", help="N synthetic OGN gliders (implies --ogn)")
+    ogn.add_argument("--ogn-replay", metavar="FILE", help="replay OGN lines saved with --ogn-record (implies --ogn)")
+    p.add_argument("--ogn-record", metavar="FILE", help="also save the live OGN stream to FILE")
     p.add_argument("--lat", type=float, help="override home latitude")
     p.add_argument("--lon", type=float, help="override home longitude")
     p.add_argument("--range", type=float, dest="range_km", help="start at this range in km")
@@ -103,12 +109,36 @@ def next_range(presets, current):
     return bigger[0] if bigger else presets[0]
 
 
+def ogn_on(args, cfg):
+    return bool(cfg["ogn"] or args.ogn or args.ogn_demo or args.ogn_replay)
+
+
 def make_feed(args, cfg, home, range_km):
     if args.demo is not None:
-        return DemoFeed(home, range_km, args.demo, poll_s=cfg["poll_seconds"])
-    if args.replay:
-        return ReplayFeed(home, range_km, args.replay)
-    return LiveFeed(home, range_km, cfg, record_path=args.record)
+        feed = DemoFeed(home, range_km, args.demo, poll_s=cfg["poll_seconds"])
+    elif args.replay:
+        feed = ReplayFeed(home, range_km, args.replay)
+    else:
+        feed = LiveFeed(home, range_km, cfg, record_path=args.record)
+    if not ogn_on(args, cfg):
+        return feed
+    from .ogn import MergedFeed, OgnFeed
+    ogn = OgnFeed(home, range_km, cfg["ogn_types"], record_path=args.ogn_record,
+                  replay_path=args.ogn_replay, demo=args.ogn_demo or 0)
+    return MergedFeed(feed, ogn)
+
+
+def ogn_line(feed):
+    """OGN state for the settings page."""
+    ogn = getattr(feed, "ogn", None)
+    if ogn is None:
+        return "off"
+    age = ogn.status.age(time.monotonic())
+    if ogn.state != "connected" and not ogn.state.startswith(("demo", "replay")):
+        return ogn.state
+    if age is None:
+        return "waiting for data"
+    return f"{ogn.count()} aircraft, data {fmt_duration(age)} ago"
 
 
 def start_web(args, cfg, config_path, get_status, force_port=None):
@@ -252,7 +282,7 @@ def main(argv=None):
                 if cfg["range_km"] != old["range_km"] or range_km not in presets:
                     range_km = cfg["range_km"]
                     state.set("range_km", range_km)
-                feed_keys = ("latitude", "longitude", "source", "fallback_source", "poll_seconds")
+                feed_keys = ("latitude", "longitude", "source", "fallback_source", "poll_seconds", "ogn")
                 if any(cfg[k] != old[k] for k in feed_keys):
                     feed.stop()
                     home = Home(cfg["latitude"], cfg["longitude"])
@@ -262,6 +292,9 @@ def main(argv=None):
                     trails.clear()
                 else:
                     feed.set_radius_km(range_km)
+                    if getattr(feed, "ogn", None):
+                        feed.ogn.set_types(cfg["ogn_types"])
+                        last_version = -1
                 show_fps = renderer.show_fps
                 renderer = Renderer(cfg)
                 renderer.show_fps = show_fps
@@ -360,7 +393,16 @@ def main(argv=None):
                 last_version, aircraft = version, latest
                 trails.update(latest)
             age = feed.status.age(t0)
-            shown = aircraft if age is not None and age < DROP_STALE_S else []
+            if age is not None and age < DROP_STALE_S:
+                shown = aircraft
+            else:   # ADS-B is down: OGN aircraft still show
+                shown = [a for a in aircraft if a.src == "ogn"]
+            ogn = getattr(feed, "ogn", None)
+            if ogn is None:
+                renderer.extra_credit = ""
+            else:
+                ogn_age = ogn.status.age(t0)
+                renderer.extra_credit = "OGN" if ogn_age is not None and ogn_age < 60 else "OGN?"
 
             # While the quick settings menu is open, the bezel shows the version and
             # the address of the settings page instead of the home position.
@@ -404,6 +446,7 @@ def main(argv=None):
                     "uptime": fmt_duration(t1 - started),
                     "api": api_line(cfg),
                     "budget": budget_line(cfg),
+                    "ogn": ogn_line(feed),
                 }
             if args.benchmark:
                 if t1 - started >= args.benchmark:

@@ -19,6 +19,11 @@
   "trails": true,
   "trail_seconds": 120,
   "fps": 10,
+  "ogn": false,
+  "ogn_types": [
+    1,
+    2
+  ],
   "details_seconds": 10,
   "touch_swap_xy": false,
   "touch_invert_x": false,

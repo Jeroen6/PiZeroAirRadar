@@ -156,12 +156,34 @@ Click = tap, right-click or `M` = hold (quick settings), `R` = next range, `F` =
 
 `--record traffic.jsonl` saves every live response; `--replay traffic.jsonl` plays it back, which is handy for testing without network.
 
+## 5. Gliders from OGN (optional)
+
+Most gliders carry FLARM and no ADS-B transponder, so adsb.fi never sees them. With **OGN traffic** switched on (settings page, section *Gliders (OGN)*, off by default) the radar also reads the [Open Glider Network](https://www.glidernet.org/) live stream: one TCP connection to `aprs.glidernet.org:14580` with a range filter around home. OGN aircraft are yellow; gliders get a glider symbol and their climb rate in m/s on the tag. Pick which kinds of aircraft to show (default: gliders and tow planes). An aircraft that also sends ADS-B shows once, from ADS-B.
+
+Privacy, following the [OGN data usage rules](https://www.glidernet.org/ogn-data-usage): beacons with the no-tracking or stealth bit never show, nor do aircraft marked *not tracked* in the [OGN device database](https://ddb.glidernet.org/) (downloaded once a day). Aircraft marked *not identified*, or not in the database, show without a name. Positions are forgotten 60 s after the last beacon. OGN data is ODbL; the bezel credit says `+ OGN`.
+
+The lines are parsed by [ogn-client](https://pypi.org/project/ogn-client/) (AGPL-3.0), which is **not** in this repository: the radar downloads version 1.3.0 from PyPI the first time OGN is on, checks it against a pinned SHA-256, and keeps it in `/var/lib/pizeroairradar/pylib` (PC: `%USERPROFILE%\.pizeroairradar\pylib`). 1.3.0 is the newest pure-Python release; 2.x needs a compiled parser that has no build for the Pi Zero W. Without ogn-client the radar runs as before, only without OGN. By hand: `py -m airradar.ogn --install`.
+
+Testing on the PC (gliders are rare in a Dutch winter):
+
+```powershell
+py -m airradar.ogn --install                          # once
+py -m airradar --demo 8 --ogn-demo 12                 # synthetic gliders circling in thermals, through the real parser
+py -m airradar --ogn --lat -33.4 --lon -70.7 --range 50   # live, somewhere it is soaring season now
+py -m airradar --ogn --ogn-record ogn.tsv             # save the live OGN stream ...
+py -m airradar --ogn-replay ogn.tsv --lat -33.4 --lon -70.7   # ... and play it back
+py -m unittest discover -s tests                      # parser, type filter, privacy rules, ADS-B merge
+```
+
+In the OGN demo every fourth glider sets the no-tracking bit; none of those may ever appear.
+
 ## Layout
 
 ```
 airradar/          the app (python -m airradar)
   __main__.py      main loop, command line
   feeds.py         adsb.fi / adsb.lol / airplanes.live client with fallback, replay, demo traffic
+  ogn.py           OGN gliders: APRS stream, device database, privacy rules, demo gliders
   traffic.py       parsing, km grid around home, dead reckoning
   render.py        pygame drawing: cached background, dirty rectangles, tags, details panel
   display.py       output: /dev/fb0, desktop window, headless
@@ -173,6 +195,7 @@ airradar/          the app (python -m airradar)
   data/airports.tsv  airports from OurAirports (rebuild: tools/make-airports.py)
   data/fonts/        B612 fonts (SIL OFL) for the settings page and on-screen menus
 system/            systemd units
+tests/             unit tests (py -m unittest discover -s tests)
 tools/             display and touch checks, airradar-update.py (the updater)
 samples/           a saved adsb.fi response around Schiphol for --replay
 ```
@@ -194,5 +217,6 @@ Pimoroni's kernel (KMS) driver for the Round has no touch support. With the lega
 - Pimoroni hyperpixel2r: overlay and panel init (fetched at install time, not included here)
 - adsb.fi open data API (credit required by its terms; shown on screen)
 - adsb.lol API (fallback; data under ODbL)
+- Open Glider Network live data (optional, ODbL; shown on screen as `+ OGN`), parsed with ogn-client (AGPL-3.0, downloaded on demand, not included here)
 - OurAirports airport data (public domain)
 - B612 fonts by the B612 Project / Airbus (SIL Open Font License, `airradar/data/fonts/OFL.txt`), used by the settings page and the on-screen menus
