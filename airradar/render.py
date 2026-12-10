@@ -349,8 +349,8 @@ class Renderer:
             if deg % 90:
                 pygame.draw.aaline(bg, C["ring"], polar(R_RING + 1, deg),
                                    polar(R_RING + (8 if deg % 30 == 0 else 4), deg))
-        for deg, letter in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
-            s = self.text.render(letter, 26, C["north"] if letter == "N" else C["compass"])
+        for deg, key in ((0, "compass_n"), (90, "compass_e"), (180, "compass_s"), (270, "compass_w")):
+            s = self.text.render(tr(key), 26, C["north"] if deg == 0 else C["compass"])
             bg.blit(s, s.get_rect(center=polar(R_COMPASS - (2 if deg in (0, 180) else 0), deg)))
         for k in (1, 2, 3, 4):
             r = R_RING * k / 4

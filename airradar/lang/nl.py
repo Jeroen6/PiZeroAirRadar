@@ -1,5 +1,6 @@
 """Nederlandse teksten. Ontbrekende sleutels vallen terug op het Engels (en.py).
-Luchtvaarttermen (callsign, squawk, ICAO, GND, track, SSID, PSK) blijven Engels."""
+Luchtvaarttermen (callsign, squawk, ICAO, GND, track, SSID, PSK) blijven Engels;
+het kompas is wel Nederlands (N/O/Z/W)."""
 
 TEXTS = {
     # Banners bovenaan de instellingenpagina
@@ -177,4 +178,6 @@ TEXTS = {
     "ogn_k_12": "luchtschip", "ogn_k_13": "drone", "ogn_k_14": "onbekend", "ogn_k_15": "obstakel",
     # Eenheden achter een veldnaam
     "unit_day": " (/dag)",
+    # Kompasletters op de radar
+    "compass_n": "N", "compass_e": "O", "compass_s": "Z", "compass_w": "W",
 }

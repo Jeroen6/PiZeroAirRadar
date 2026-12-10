@@ -179,4 +179,6 @@ TEXTS = {
     "ogn_k_12": "airship", "ogn_k_13": "drone", "ogn_k_14": "unknown", "ogn_k_15": "obstacle",
     # Units after a field label
     "unit_day": " (/day)",
+    # Compass letters on the radar face
+    "compass_n": "N", "compass_e": "E", "compass_s": "S", "compass_w": "W",
 }
