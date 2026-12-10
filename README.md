@@ -127,6 +127,7 @@ The same settings in `/etc/pizeroairradar/config.json` (after editing by hand: `
 | `rotation` | 0 | Turn the picture clockwise by 0, 90, 180 or 270 degrees for a display mounted rotated in its case; taps turn with it |
 | `wifi_setup` | true | Open the AirRadar-setup-XXXX network when offline after boot or on request |
 | `web_port` | 80 | Settings page port; 0 turns the page off |
+| `language` | en | Settings page language; only `en` for now |
 
 Useful commands on the Pi:
 
@@ -189,7 +190,13 @@ airradar/          the app (python -m airradar)
   render.py        pygame drawing: cached background, dirty rectangles, tags, details panel
   display.py       output: /dev/fb0, desktop window, headless
   touch.py         taps from the ft5x06 touch controller (evdev)
-  web.py           settings page and Wi-Fi setup page (standard library http.server)
+  web/             settings page and Wi-Fi setup page (standard library http.server)
+    server.py      request handler: routes only
+    pages.py       one render function per page section
+    widgets.py     form fields, toggles, button rows
+    forms.py       reading and checking posted forms
+    templates/     the HTML, style.css and app.js, filled with string.Template
+  i18n.py          page texts through t("key"); English only for now
   wifi.py          Wi-Fi setup network through NetworkManager (nmcli)
   config.py        defaults, checks, loading and saving config.json
   airports.py      airport search for the settings page

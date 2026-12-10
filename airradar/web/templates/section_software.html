@@ -1,0 +1,14 @@
+<section><h2>SOFTWARE</h2>
+<div class="row"><span>VERSION</span><span id="st-version">$version</span></div>
+$update
+<div class="label">Update channel</div>
+$channel
+<div class="hint">Stable: released versions only (tags like v0.3.0). Alpha: every new commit on main, for a
+test radar. Save after changing it.</div>
+$auto_update
+<div class="label">Check</div>
+$every
+<div class="hint">At 03:00 on that schedule the radar asks GitHub for its list of versions (a few kilobytes) and
+only downloads and installs when there is a newer one. A version that fails its test or stops the radar
+is rolled back. By hand over SSH: sudo airradar-update (--rollback to undo).</div>
+</section>

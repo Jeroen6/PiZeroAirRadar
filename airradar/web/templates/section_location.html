@@ -1,0 +1,16 @@
+<section><h2>HOME POSITION</h2>
+<label for="location">Lat, lon</label>
+<input type="text" class="big" id="location" name="location" value="$location" inputmode="decimal"
+ autocomplete="off" oninput="typedLoc()">
+<input type="hidden" id="home_label" name="home_label" value="$home_label">
+<div class="target"><span id="target">$target</span>
+<a id="maplink" href="$map_url" target="_blank" rel="noopener">MAP</a></div>
+$error
+<div class="hint">The centre of the radar. Paste coordinates from a map (Google Maps: right-click your home,
+click the numbers), pick an airport, or use your position. Then press Save.</div>
+<div id="locmsg" class="hint" role="status"></div>
+<button type="button" onclick="locate()">Use my position</button>
+<label for="apq">Find airport</label>
+<input type="text" id="apq" placeholder="NAME, TOWN, EHAM / AMS" autocomplete="off" oninput="findAirport()">
+<ul id="aplist" class="results"></ul>
+</section>

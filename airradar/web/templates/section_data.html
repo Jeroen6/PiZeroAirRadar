@@ -1,0 +1,19 @@
+<section><h2>DATA</h2>
+<div class="grid"><div class="field"><label for="source">Source</label>$source</div>
+<div class="field"><label for="fallback_source">Backup</label>$fallback_source</div>
+$poll_seconds
+<div class="field hint" style="justify-content:flex-end">$per_hour REQ/H NORMAL<br>ADSB.FI LIMIT 1 REQ/S</div></div>
+<div class="hint">The backup is used while the source fails; the source is retried every 2 minutes.
+Changing the range never adds a request.</div>
+<div class="grid">
+<div class="field"><label for="adsblol_api_key">adsb.lol key (optional)</label>
+<input type="password" id="adsblol_api_key" name="adsblol_api_key" value="$api_key"
+ autocomplete="off" placeholder="NONE">$api_key_error</div>
+$adsblol_daily_limit
+</div>
+<div class="hint">adsb.lol allows 500 requests a day without a key, 1,000 with a free key
+(<a href="https://www.adsb.lol/docs" target="_blank" rel="noopener">adsb.lol docs</a>), more when you feed it.
+Limit 0 = automatic (500, or 1,000 with a key). The radar uses at most 90% of it: at full speed for a short
+outage of the main source, then about one request every $minutes min.
+Status above shows what it has used.</div>
+</section>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="$lang"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Air Radar settings</title><style>
+$css</style></head>
+<body><main>
+<header><div><h1>AIR RADAR</h1><div class="sub">SETTINGS</div></div>
+<div id="st-health" class="badge $health_level">$health</div></header>
+$banner
+<section><h2>STATUS</h2><dl class="stats">$stats</dl></section>
+<form method="post" action="/">
+$location
+$range
+$data
+$ogn
+$display
+<section><h2>WI-FI</h2>$wifi</section>
+$software
+<button type="submit" class="save">SAVE</button>
+</form>
+<footer>PiZeroAirRadar $version &middot; aircraft data adsb.fi / adsb.lol &middot;
+gliders <a href="https://www.glidernet.org/ogn-data-usage" target="_blank" rel="noopener">OGN</a> (ODbL),
+decoded by ogn-client (AGPL-3.0, installed on demand, not included) &middot;
+airports <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> &middot; font B612</footer>
+</main><script>
+$js</script></body></html>

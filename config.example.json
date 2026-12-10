@@ -34,5 +34,6 @@
   "update_channel": "stable",
   "auto_update": false,
   "auto_update_every": "weekly",
-  "web_port": 80
+  "web_port": 80,
+  "language": "en"
 }

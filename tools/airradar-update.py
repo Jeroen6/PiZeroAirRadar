@@ -209,6 +209,16 @@ def self_test():
     if r.returncode != 0 or "Benchmark" not in r.stdout:
         lines = [x for x in (r.stderr or r.stdout).strip().splitlines() if x.strip()]
         raise Fail("the new version failed its test: " + (lines[-1].strip()[:200] if lines else f"exit {r.returncode}"))
+    # The settings page: every template file present and filled (they are not
+    # used by the radar test above, which runs without the page).
+    try:
+        r = subprocess.run([sys.executable, "-c", "from airradar.web.pages import self_check; self_check()"],
+                           env=env, cwd=SRC, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise Fail("the new settings page did not finish its test within 2 minutes")
+    if r.returncode != 0:
+        lines = [x for x in r.stderr.strip().splitlines() if x.strip()]
+        raise Fail("the new settings page failed its test: " + (lines[-1].strip()[:200] if lines else f"exit {r.returncode}"))
 
 
 def run_install():

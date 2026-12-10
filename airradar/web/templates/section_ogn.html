@@ -1,0 +1,14 @@
+<section><h2>GLIDERS (OGN)</h2>
+$toggle
+<div class="hint">Gliders and other light aircraft from the
+<a href="https://www.glidernet.org/" target="_blank" rel="noopener">Open Glider Network</a>, as a second
+source next to ADS-B. Will be shown in yellow, and gliders with a glider symbol and their climb rate.
+OGN uses a single continuous open connection.<br/><br/>
+OGN beacons are decoded by <a href="https://github.com/glidernet/python-ogn-client" target="_blank" rel="noopener">ogn-client</a>, licensed AGPL-3.0. It is therefore not included with the radar, and is installed from PyPI when you switch OGN on and save. Currently installed: $installed.</div>
+<div class="label">Show these OGN aircraft</div>
+<div>$types</div>
+$error
+<div class="hint">Pilots' privacy choices are respected: aircraft that ask not to be tracked never show,
+and aircraft that ask not to be identified (or are not in the OGN device database) show without a name.
+An aircraft that also sends ADS-B shows once, from ADS-B.</div>
+</section>

@@ -4,6 +4,8 @@ import logging
 import os
 import sys
 
+from .i18n import LANGUAGES
+
 log = logging.getLogger(__name__)
 
 DEFAULTS = {
@@ -62,6 +64,8 @@ DEFAULTS = {
     "auto_update_every": "weekly",
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
+    # Language of the settings page. Only "en" for now (see i18n.py).
+    "language": "en",
 }
 
 SOURCE_NAMES = ("adsbfi", "adsblol", "airplaneslive")
@@ -178,6 +182,8 @@ def normalize(data):
         bad("update_channel", "must be stable or alpha")
     if cfg["auto_update_every"] not in ("daily", "weekly", "monthly"):
         bad("auto_update_every", "must be daily, weekly or monthly")
+    if cfg["language"] not in LANGUAGES:
+        bad("language", "must be one of: " + ", ".join(LANGUAGES))
     try:
         types = sorted({int(t) for t in cfg["ogn_types"]})
         if any(not 0 <= t <= 14 for t in types):

@@ -1,0 +1,14 @@
+<p class="sub">Choose the Wi-Fi the radar should use.</p>$message
+<form method="post" action="/wifi">
+<section><h2>NETWORKS</h2>$networks
+<label for="ssid_manual">Or type a network name</label>
+<input type="text" id="ssid_manual" name="ssid_manual" maxlength="32" autocomplete="off">
+<label class="check" style="border:0"><input type="checkbox" name="hidden"> This network is hidden</label>
+</section>
+<section><h2>PASSWORD</h2>
+<input type="password" id="password" name="password" maxlength="63" autocomplete="off">
+<label class="check" style="border:0"><input type="checkbox" onclick="password.type=this.checked?'text':'password'"> Show password</label>
+<div class="hint">Leave empty for an open network.</div>$errors
+</section>
+<button type="submit" class="save">JOIN</button>
+</form>
