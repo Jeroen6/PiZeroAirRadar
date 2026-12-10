@@ -35,6 +35,9 @@ MIN_GAP_S = 1.1
 # Fetch a bit beyond the outer ring so aircraft about to enter show on the rim.
 FETCH_FACTOR = 1.5
 KM_PER_NM = 1.852
+# adsb.fi and adsb.lol refuse a radius over 250 NM (HTTP 400 / 403); ranges
+# above about 300 km ask for that much and are cut to it.
+MAX_NM = 250
 
 
 class ApiCounter:
@@ -349,7 +352,7 @@ class LiveFeed(_Feed):
             if API.last_cycle is not None and not self._wait_until(API.last_cycle + self.poll_s):
                 break
             started = API.last_cycle = time.monotonic()
-            nm = max(1, math.ceil(self.radius_km * FETCH_FACTOR / KM_PER_NM))
+            nm = min(MAX_NM, max(1, math.ceil(self.radius_km * FETCH_FACTOR / KM_PER_NM)))
             errors = []
             skipped = []    # sources left out to save their daily budget
             got = False

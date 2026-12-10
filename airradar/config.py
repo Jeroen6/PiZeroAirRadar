@@ -32,6 +32,13 @@ DEFAULTS = {
     "trails": True,
     "trail_seconds": 120,
     "fps": 10,
+    # Gliders and other light aircraft from the Open Glider Network (OGN), as a
+    # second source next to ADS-B. Off by default. Types: OGN aircraft type
+    # codes, 1 glider, 2 tow plane, 3 helicopter, 4 skydiver, 5 drop plane,
+    # 6 hang glider, 7 paraglider, 8 light aircraft, 9 jet, 11 balloon,
+    # 12 airship, 13 drone, 0/10/14 unknown. Pick them on the settings page.
+    "ogn": False,
+    "ogn_types": [1, 2],
     "details_seconds": 10,
     # Christmas Eve: on 24 December from sunset to midnight a sleigh called SANTA
     # flies through the radar (drawn locally, no extra requests).
@@ -171,7 +178,14 @@ def normalize(data):
         bad("update_channel", "must be stable or alpha")
     if cfg["auto_update_every"] not in ("daily", "weekly", "monthly"):
         bad("auto_update_every", "must be daily, weekly or monthly")
-    for key in ("auto_update", "trails", "santa", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
+    try:
+        types = sorted({int(t) for t in cfg["ogn_types"]})
+        if any(not 0 <= t <= 14 for t in types):
+            raise ValueError
+        cfg["ogn_types"] = types
+    except (TypeError, ValueError):
+        bad("ogn_types", "OGN aircraft types are numbers from 0 to 14")
+    for key in ("ogn", "auto_update", "trails", "santa", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors
 

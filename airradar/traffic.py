@@ -29,9 +29,11 @@ class Home:
 class Aircraft:
     __slots__ = ("hex", "callsign", "reg", "type", "desc", "alt_m", "ground",
                  "speed_kmh", "track", "vrate_ms", "squawk", "x0", "y0", "vx", "vy",
-                 "t_pos", "x", "y", "dist", "bearing")
+                 "t_pos", "x", "y", "dist", "bearing", "src", "kind", "anon")
 
     def label(self):
+        if self.anon:
+            return ""    # OGN aircraft whose owner chose not to be identified
         return self.callsign or self.reg or self.hex.upper()
 
     def update(self, now):
@@ -118,6 +120,9 @@ def parse(response, home, received_at):
             rate = _num(r.get("geom_rate"))
         a.vrate_ms = None if rate is None else rate * FPM_TO_MS
         a.squawk = str(r.get("squawk") or "")
+        a.src = r.get("_src") or "adsb"
+        a.kind = r.get("_kind")          # OGN aircraft type (1 = glider), None for ADS-B
+        a.anon = bool(r.get("_anon"))
         a.x0, a.y0 = home.to_xy(lat, lon)
         if a.speed_kmh and track is not None and not a.ground:
             v = a.speed_kmh / 3600.0

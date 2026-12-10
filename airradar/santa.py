@@ -80,6 +80,9 @@ class Santa(Aircraft):
         self.ground = False
         self.vrate_ms = 0.0
         self.squawk = ""
+        self.src = "santa"
+        self.kind = None
+        self.anon = False
         self.t0 = now
         self.half_km = START * range_km
         self.speed_kms = min(max(2 * self.half_km / CROSS_S, SPEED_KMS[0]), SPEED_KMS[1])
