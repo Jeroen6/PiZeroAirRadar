@@ -1,4 +1,6 @@
 function $(id){return document.getElementById(id);}
+/* T: texts in the page's language, from the server; {name} is filled in by tr(). */
+function tr(k,v){let s=T[k]||k;for(const n in v||{})s=s.split('{'+n+'}').join(v[n]);return s;}
 async function tick(){try{const r=await fetch('/status.json',{cache:'no-store'});const s=await r.json();
 for(const k in s){const el=$('st-'+k);if(el)el.textContent=s[k];}
 if(s.health_level)$('st-health').className='badge '+s.health_level;
@@ -9,41 +11,40 @@ function setLoc(lat,lon,note,label){
  $('location').value=lat.toFixed(5)+', '+lon.toFixed(5);
  $('home_label').value=label||'';$('target').textContent=label?'\u25c6 '+label:'';
  $('maplink').href='https://www.openstreetmap.org/?mlat='+lat.toFixed(5)+'&mlon='+lon.toFixed(5)+'#map=12/'+lat.toFixed(4)+'/'+lon.toFixed(4);
- $('locmsg').textContent=note+' Press Save to use it.';}
+ $('locmsg').textContent=note+tr('js_save_to_use');}
 function typedLoc(){$('home_label').value='';$('target').textContent='';}
 async function ipLocate(){
  /* Browsers only give precise location to https pages, and this page is plain http.
     Fall back to the approximate location of the internet connection (city level). */
- $('locmsg').textContent='Asking get.geojs.io for an approximate location...';
+ $('locmsg').textContent=tr('js_ip_asking');
  try{const r=await fetch('https://get.geojs.io/v1/ip/geo.json');const g=await r.json();
   if(!g.latitude)throw 0;
-  setLoc(g.latitude,g.longitude,'Approximate location of your internet connection'+(g.city?' ('+g.city+')':'')+
-   ', can be several km off: check it on the map.');}
- catch(e){$('locmsg').textContent='Could not find your location. Paste coordinates from a map instead.';}}
+  setLoc(g.latitude,g.longitude,tr('js_ip_result')+(g.city?' ('+g.city+')':'')+tr('js_ip_off'));}
+ catch(e){$('locmsg').textContent=tr('js_loc_failed');}}
 function locate(){
  if(window.isSecureContext&&navigator.geolocation){
-  $('locmsg').textContent='Asking this device for its location...';
+  $('locmsg').textContent=tr('js_device_asking');
   navigator.geolocation.getCurrentPosition(
-   p=>setLoc(p.coords.latitude,p.coords.longitude,'Location of this device (within '+Math.round(p.coords.accuracy)+' m).'),
+   p=>setLoc(p.coords.latitude,p.coords.longitude,tr('js_device_result',{m:Math.round(p.coords.accuracy)})),
    ()=>ipLocate(),{enableHighAccuracy:true,timeout:15000});
  }else ipLocate();}
 function updChannel(){const c=document.querySelector('input[name=update_channel]:checked');return c?c.value:'';}
 async function post(url){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'channel='+encodeURIComponent(updChannel())});return r.json();}
 async function checkUpdate(){
- $('updmsg').textContent='Checking GitHub...';$('updinst').hidden=true;
+ $('updmsg').textContent=tr('js_checking');$('updinst').hidden=true;
  try{const d=await post('/update/check');
   if(d.error){$('updmsg').textContent=d.error;$('updmsg').className='hint caution-text';return;}
   $('updmsg').className='hint';
-  const ch=(d.channel||'').toUpperCase();
-  $('updmsg').textContent=d.update?('NEW '+ch+': '+d.latest+' (running '+d.current+')'):('UP TO DATE ('+ch+'): '+d.current);
-  if(d.update){$('updinst').hidden=false;$('updinst').textContent='INSTALL '+d.latest;}}
- catch(e){$('updmsg').textContent='Check failed.';}}
+  const ch=(T[d.channel]||d.channel||'').toUpperCase();
+  $('updmsg').textContent=tr(d.update?'js_update_new':'js_update_none',{ch:ch,latest:d.latest,current:d.current});
+  if(d.update){$('updinst').hidden=false;$('updinst').textContent=tr('js_install',{v:d.latest});}}
+ catch(e){$('updmsg').textContent=tr('js_check_failed');}}
 async function installUpdate(){
- if(!confirm('Install the update? The radar tests it, installs it and restarts (about 2 minutes).'))return;
+ if(!confirm(tr('js_confirm_install')))return;
  $('updinst').hidden=true;
  const d=await post('/update/install');
  if(d.error){$('updmsg').textContent=d.error;return;}
- $('updmsg').textContent='UPDATING: testing, installing, restarting. This page comes back by itself.';
+ $('updmsg').textContent=tr('js_updating');
  const t0=Date.now();
  const poll=setInterval(async()=>{try{const r=await fetch('/update.json',{cache:'no-store'});const u=await r.json();
   if(u.state&&u.state!=='running'&&u.time*1000>t0-5000){clearInterval(poll);
@@ -56,7 +57,7 @@ function findAirport(){
   if(q.length<2){ul.innerHTML='';return;}
   try{const r=await fetch('/airports?q='+encodeURIComponent(q));const list=await r.json();
    ul.innerHTML='';
-   if(!list.length){ul.innerHTML='<li><small>NO AIRPORT FOUND</small></li>';return;}
+   if(!list.length){ul.innerHTML='<li><small>'+tr('js_no_airport')+'</small></li>';return;}
    for(const a of list){
     const li=document.createElement('li');li.tabIndex=0;
     const code=a.code+(a.iata?' / '+a.iata:'');

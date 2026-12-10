@@ -1,0 +1,14 @@
+<section><h2>SOFTWARE</h2>
+<div class="row"><span>VERSIE</span><span id="st-version">$version</span></div>
+$update
+<div class="label">Updatekanaal</div>
+$channel
+<div class="hint">Stabiel: alleen uitgebrachte versies (tags zoals v0.3.0). Alpha: elke nieuwe commit op main, voor een
+testradar. Sla op na het wijzigen.</div>
+$auto_update
+<div class="label">Controleer elke</div>
+$every
+<div class="hint">Om 03:00 volgens dat schema vraagt de radar GitHub om de lijst met versies (een paar kilobytes) en
+downloadt en installeert alleen als er een nieuwere is. Een versie die de test niet haalt of de radar laat stoppen
+wordt teruggedraaid. Met de hand via SSH: sudo airradar-update (--rollback om terug te draaien).</div>
+</section>

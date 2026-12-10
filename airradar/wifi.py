@@ -19,6 +19,8 @@ import subprocess
 import threading
 import time
 
+from .i18n import t
+
 log = logging.getLogger(__name__)
 
 IFACE = "wlan0"
@@ -190,26 +192,26 @@ class WifiManager(threading.Thread):
         if self.mode == "setup":
             qr = wifi_qr(AP_SSID, self.password)
             if qr:
-                lines = [("WI-FI SETUP", 22, "title"),
+                lines = [(t("ws_title"), 22, "title"),
                          (qr, 6, "qr"),
-                         ("SCAN TO JOIN, OR ENTER", 13, "dim"),
+                         (t("ws_scan"), 13, "dim"),
                          (("SSID", AP_SSID), 17, "pair"),
                          (("PSK", self.password), 17, "pair"),
-                         (f"THEN OPEN HTTP://{AP_IP}", 13, "text")]
+                         (t("ws_then_open", ip=AP_IP), 13, "text")]
             else:
-                lines = [("WI-FI SETUP", 26, "title"),
-                         ("ON YOUR PHONE, JOIN WI-FI", 15, "dim"),
+                lines = [(t("ws_title"), 26, "title"),
+                         (t("ws_on_phone"), 15, "dim"),
                          (("SSID", AP_SSID), 21, "pair"),
                          (("PSK", self.password), 21, "pair"),
-                         ("THE SETUP PAGE OPENS, OR GO TO", 15, "dim"),
+                         (t("ws_page_opens"), 15, "dim"),
                          (f"HTTP://{AP_IP}", 19, "text")]
             if self.message:
                 lines.append((self.message, 13, "warn"))
-            lines.append(("TAP SCREEN TO CANCEL", 12, "dim"))
+            lines.append((t("ws_cancel"), 12, "dim"))
             return lines
         if self.mode == "joining":
-            return [("WI-FI SETUP", 26, "title"), (self.message, 16, "text"),
-                    ("THIS CAN TAKE HALF A MINUTE", 13, "dim")]
+            return [(t("ws_title"), 26, "title"), (self.message, 16, "text"),
+                    (t("ws_half_minute"), 13, "dim")]
         return None
 
     def status(self):
@@ -237,7 +239,7 @@ class WifiManager(threading.Thread):
                 break
             if time.monotonic() - self.started > NO_NETWORK_AFTER_S:
                 log.warning("No network %d s after start: starting Wi-Fi setup", NO_NETWORK_AFTER_S)
-                self._start_ap("No Wi-Fi network joined.")
+                self._start_ap(t("wm_no_network"))
                 break
             cmd = self._take(5)
             if cmd:
@@ -259,17 +261,17 @@ class WifiManager(threading.Thread):
             self._start_ap("")
         elif name == "cancel" and self.mode == "setup":
             self._stop_ap()
-            self._set("joining", "Rejoining your Wi-Fi...")
+            self._set("joining", t("wm_rejoining"))
             nmcli("dev", "connect", IFACE, timeout=45)   # best saved network
             if online() or self._wait_online(RETRY_KNOWN_WAIT_S):
                 self._set("normal", "")
             else:
-                self._start_ap("Could not rejoin a saved network.")
+                self._start_ap(t("wm_rejoin_failed"))
         elif name == "join" and self.mode == "setup":
             self._join(*args)
 
     def _start_ap(self, message):
-        self._set("joining", "Starting Wi-Fi setup...")
+        self._set("joining", t("wm_starting"))
         self.networks = scan()
         if not self.password:
             self.password = setup_password()
@@ -318,19 +320,19 @@ class WifiManager(threading.Thread):
     def _retry_known(self):
         log.info("Setup mode: trying saved Wi-Fi networks again")
         self._stop_ap()
-        self._set("joining", "Trying saved Wi-Fi networks...")
+        self._set("joining", t("wm_trying_saved"))
         if self._wait_online(RETRY_KNOWN_WAIT_S):
             log.info("Rejoined a saved network; setup ended")
             self._set("normal", "")
         else:
-            self._start_ap("No saved network found.")
+            self._start_ap(t("wm_no_saved"))
 
     def _join(self, ssid, password, hidden):
         log.info("Joining Wi-Fi %r", ssid)
         time.sleep(3)   # let the setup page's answer reach the phone first
         existed = ssid in connection_names()
         self._stop_ap()
-        self._set("joining", f"Joining {ssid[:28]}...")
+        self._set("joining", t("wm_joining", ssid=ssid[:28]))
         nmcli("dev", "wifi", "rescan", "ifname", IFACE, timeout=20)
         time.sleep(4)
         args = ["--wait", "45", "dev", "wifi", "connect", ssid, "ifname", IFACE]
@@ -346,5 +348,6 @@ class WifiManager(threading.Thread):
         log.warning("Joining %r failed: %s", ssid, out)
         if not existed and ssid in connection_names():
             nmcli("con", "delete", "id", ssid, timeout=15)   # don't keep a profile with a wrong password
-        reason = "wrong password?" if "secrets" in out.lower() or "password" in out.lower() else "not found or no answer"
-        self._start_ap(f"Could not join {ssid[:20]}: {reason}")
+        wrong = "secrets" in out.lower() or "password" in out.lower()
+        reason = t("wm_wrong_password") if wrong else t("wm_not_found")
+        self._start_ap(t("wm_join_failed", ssid=ssid[:20], reason=reason))

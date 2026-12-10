@@ -1,0 +1,19 @@
+<section><h2>DATA</h2>
+<div class="grid"><div class="field"><label for="source">Bron</label>$source</div>
+<div class="field"><label for="fallback_source">Reserve</label>$fallback_source</div>
+$poll_seconds
+<div class="field hint" style="justify-content:flex-end">$per_hour VERZ/U NORMAAL<br>ADSB.FI LIMIET 1 VERZ/S</div></div>
+<div class="hint">De reserve wordt gebruikt zolang de bron faalt; de bron wordt elke 2 minuten opnieuw geprobeerd.
+Het bereik wijzigen kost nooit een extra verzoek.</div>
+<div class="grid">
+<div class="field"><label for="adsblol_api_key">adsb.lol-sleutel (optioneel)</label>
+<input type="password" id="adsblol_api_key" name="adsblol_api_key" value="$api_key"
+ autocomplete="off" placeholder="GEEN">$api_key_error</div>
+$adsblol_daily_limit
+</div>
+<div class="hint">adsb.lol staat 500 verzoeken per dag toe zonder sleutel, 1.000 met een gratis sleutel
+(<a href="https://www.adsb.lol/docs" target="_blank" rel="noopener">adsb.lol docs</a>), meer als je data aanlevert.
+Limiet 0 = automatisch (500, of 1.000 met een sleutel). De radar gebruikt er hoogstens 90% van: op volle snelheid bij een korte
+storing van de hoofdbron, daarna ongeveer één verzoek per $minutes min.
+De status hierboven laat zien wat er gebruikt is.</div>
+</section>

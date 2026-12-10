@@ -17,7 +17,8 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
-from . import update  # noqa: E402
+from . import i18n, update  # noqa: E402
+from .i18n import t  # noqa: E402
 from .web import local_ip  # noqa: E402
 from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
@@ -134,13 +135,13 @@ def ogn_line(feed):
     """OGN state for the settings page."""
     ogn = getattr(feed, "ogn", None)
     if ogn is None:
-        return "off"
+        return t("sv_off")
     age = ogn.status.age(time.monotonic())
     if ogn.state != "connected" and not ogn.state.startswith(("demo", "replay")):
         return ogn.state
     if age is None:
-        return "waiting for data"
-    return f"{ogn.count()} aircraft, data {fmt_duration(age)} ago"
+        return t("sv_ogn_waiting")
+    return t("sv_ogn", n=ogn.count(), time=fmt_duration(age))
 
 
 def start_web(args, cfg, config_path, get_status, force_port=None):
@@ -164,11 +165,10 @@ def start_web(args, cfg, config_path, get_status, force_port=None):
 def api_line(cfg):
     a = API.summary()
     if not a["total"]:
-        return "none yet"
+        return t("sv_api_none")
     per = f" ({a['by_source']})" if "," in a["by_source"] else ""
-    err = f", {a['errors']} failed" if a["errors"] else ""
-    return (f"{a['last_hour']} in the last hour{per}{err}; "
-            f"normal is {3600 / cfg['poll_seconds']:.0f}/hour")
+    err = t("sv_api_failed", n=a["errors"]) if a["errors"] else ""
+    return t("sv_api", n=a["last_hour"], per=per, failed=err, normal=f"{3600 / cfg['poll_seconds']:.0f}")
 
 
 def budget_line(cfg):
@@ -176,8 +176,8 @@ def budget_line(cfg):
     BUDGET.set_limit("adsblol", adsblol_limit(cfg))
     n, cap, limit = BUDGET.used("adsblol")
     wait = BUDGET.wait("adsblol")
-    line = f"{n} of {cap} in 24 h (limit {limit}/day{', key' if cfg['adsblol_api_key'] else ''})"
-    return line + (f"; paused, next in {fmt_wait(wait)}" if wait > 0 else "")
+    line = t("sv_budget", n=n, cap=cap, limit=limit, keyed=t("sv_budget_key") if cfg["adsblol_api_key"] else "")
+    return line + (t("sv_budget_paused", time=fmt_wait(wait)) if wait > 0 else "")
 
 
 def fmt_duration(s):
@@ -186,7 +186,7 @@ def fmt_duration(s):
         return f"{s} s"
     if s < 7200:
         return f"{s // 60} min"
-    return f"{s // 3600} h {s % 3600 // 60} min" if s < 172800 else f"{s // 86400} days"
+    return f"{s // 3600} h {s % 3600 // 60} min" if s < 172800 else t("sv_days", n=s // 86400)
 
 
 def main(argv=None):
@@ -196,6 +196,7 @@ def main(argv=None):
     log.info("PiZeroAirRadar %s", update.version())
     config_path = args.config or default_config_path()
     cfg = args.cfg = load_config(config_path)
+    i18n.set_language(cfg["language"])
     if args.lat is not None:
         cfg["latitude"] = args.lat
     if args.lon is not None:
@@ -281,6 +282,7 @@ def main(argv=None):
             if new:
                 old, cfg = cfg, new
                 args.cfg = cfg
+                i18n.set_language(cfg["language"])
                 presets = cfg["range_presets_km"]
                 if cfg["range_km"] != old["range_km"] or range_km not in presets:
                     range_km = cfg["range_km"]
@@ -418,7 +420,7 @@ def main(argv=None):
             if renderer.menu is not None:
                 if menu_edge is None:
                     ver = update.version()
-                    menu_edge = f"{'v' if ver[:1].isdigit() else ''}{ver}  \u00b7  {local_ip() or 'no network'}"
+                    menu_edge = f"{'v' if ver[:1].isdigit() else ''}{ver}  \u00b7  {local_ip() or t('scr_no_network')}"
                 renderer.set_edge(menu_edge)
             else:
                 menu_edge = None
@@ -439,19 +441,19 @@ def main(argv=None):
                 next_status = t1 + 1.0
                 err = feed.status.error
                 if age is None or age > 120:
-                    health = ("NO DATA", "fail") if age is not None or t1 - started > 60 else ("WAITING", "caution")
+                    health = (t("health_no_data"), "fail") if age is not None or t1 - started > 60 else (t("health_waiting"), "caution")
                 elif age > max(20.0, 3 * cfg["poll_seconds"]):
-                    health = ("DATA STALE", "caution")
+                    health = (t("health_stale"), "caution")
                 else:
-                    health = ("DATA OK", "ok")
+                    health = (t("health_ok"), "ok")
                 status = {
                     "health": health[0],
                     "health_level": health[1],
-                    "source": feed.status.label + (f" (error: {err[:60]})" if err else ""),
-                    "data_age": "waiting for first data" if age is None else f"{fmt_duration(age)} ago",
+                    "source": feed.status.label + (t("sv_error", error=err[:60]) if err else ""),
+                    "data_age": t("sv_first_data") if age is None else t("sv_ago", time=fmt_duration(age)),
                     "aircraft": str(renderer.inside_count),
                     "range": f"{range_km:g} km",
-                    "fps": f"{fps_now:.1f}" if fps_now else "measuring",
+                    "fps": f"{fps_now:.1f}" if fps_now else t("sv_measuring"),
                     "uptime": fmt_duration(t1 - started),
                     "api": api_line(cfg),
                     "budget": budget_line(cfg),

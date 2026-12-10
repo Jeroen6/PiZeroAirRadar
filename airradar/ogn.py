@@ -38,6 +38,7 @@ import zipfile
 from . import __version__
 from .config import SYSTEM_STATE_DIR
 from .feeds import API, Status
+from .i18n import t as tr
 from .traffic import FPM_TO_MS, FT_TO_M, KT_TO_KMH, parse
 
 log = logging.getLogger(__name__)
@@ -254,7 +255,7 @@ def to_row(msg, entry, received_at):
     row = {
         # ICAO addresses use the plain hex, so the same aircraft from ADS-B matches.
         "hex": address.lower() if at == 1 else f"{ADDRESS_TYPES.get(at, 'R').lower()}-{address.lower()}",
-        "flight": cn, "r": reg, "desc": model or TYPES.get(kind, "").capitalize(),
+        "flight": cn, "r": reg, "desc": model or (tr(f"ogn_k_{kind}") if kind in TYPES else "").capitalize(),
         "lat": msg["latitude"], "lon": msg["longitude"],
         "alt_geom": None if alt is None else alt / FT_TO_M,
         "gs": None if speed is None else speed / KT_TO_KMH,

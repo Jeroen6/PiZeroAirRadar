@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 
-from .i18n import LANGUAGES
+from .i18n import LANGUAGES, t
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ DEFAULTS = {
     "auto_update_every": "weekly",
     # Settings page: http://airradar.local/ (0 turns it off).
     "web_port": 80,
-    # Language of the settings page. Only "en" for now (see i18n.py).
+    # Language of the settings page and the round screen: "en" or "nl" (see i18n.py).
     "language": "en",
 }
 
@@ -144,7 +144,7 @@ def normalize(data):
                 raise ValueError
             cfg[key] = int(v) if key in ("web_port", "adsblol_daily_limit") else v
         except (TypeError, ValueError):
-            bad(key, f"must be a number from {lo:g} to {hi:g}")
+            bad(key, t("cfg_number", lo=f"{lo:g}", hi=f"{hi:g}"))
     try:
         presets = sorted({round(float(p), 1) for p in cfg["range_presets_km"]})
         if not presets or len(presets) > MAX_PRESETS:
@@ -153,7 +153,7 @@ def normalize(data):
             raise ValueError
         cfg["range_presets_km"] = presets
     except (TypeError, ValueError):
-        bad("range_presets_km", f"1 to {MAX_PRESETS} ranges, each {RANGE_LIMITS[0]:g} to {RANGE_LIMITS[1]:g} km")
+        bad("range_presets_km", t("cfg_presets", n=MAX_PRESETS, lo=f"{RANGE_LIMITS[0]:g}", hi=f"{RANGE_LIMITS[1]:g}"))
         cfg["range_presets_km"] = [float(p) for p in DEFAULTS["range_presets_km"]]
     try:
         cfg["range_km"] = float(cfg["range_km"])
@@ -162,35 +162,35 @@ def normalize(data):
     if cfg["range_km"] not in cfg["range_presets_km"]:
         cfg["range_km"] = min(cfg["range_presets_km"], key=lambda p: abs(p - cfg["range_km"]))
     if cfg["source"] not in SOURCE_NAMES:
-        bad("source", "unknown data source")
+        bad("source", t("cfg_source"))
     if cfg["fallback_source"] not in SOURCE_NAMES + ("",):
-        bad("fallback_source", "unknown data source")
+        bad("fallback_source", t("cfg_source"))
     try:
         cfg["rotation"] = int(float(cfg["rotation"]))
         if cfg["rotation"] not in (0, 90, 180, 270):
             raise ValueError
     except (TypeError, ValueError):
-        bad("rotation", "must be 0, 90, 180 or 270")
+        bad("rotation", t("cfg_rotation"))
     cfg["home_label"] = " ".join(str(cfg["home_label"] or "").split())[:60]
     key = str(cfg["adsblol_api_key"] or "").strip()
     if len(key) > 200 or any(c.isspace() or not c.isprintable() for c in key):
-        bad("adsblol_api_key", "paste the key exactly, without spaces")
+        bad("adsblol_api_key", t("cfg_api_key"))
     else:
         cfg["adsblol_api_key"] = key
     cfg["update_channel"] = {"release": "stable", "main": "alpha"}.get(cfg["update_channel"], cfg["update_channel"])
     if cfg["update_channel"] not in ("stable", "alpha"):
-        bad("update_channel", "must be stable or alpha")
+        bad("update_channel", t("cfg_channel"))
     if cfg["auto_update_every"] not in ("daily", "weekly", "monthly"):
-        bad("auto_update_every", "must be daily, weekly or monthly")
+        bad("auto_update_every", t("cfg_every"))
     if cfg["language"] not in LANGUAGES:
-        bad("language", "must be one of: " + ", ".join(LANGUAGES))
+        bad("language", t("cfg_language", names=", ".join(LANGUAGES)))
     try:
         types = sorted({int(t) for t in cfg["ogn_types"]})
         if any(not 0 <= t <= 14 for t in types):
             raise ValueError
         cfg["ogn_types"] = types
     except (TypeError, ValueError):
-        bad("ogn_types", "OGN aircraft types are numbers from 0 to 14")
+        bad("ogn_types", t("cfg_ogn_types"))
     for key in ("ogn", "auto_update", "trails", "santa", "wifi_setup", "show_ground", "touch_swap_xy", "touch_invert_x", "touch_invert_y"):
         cfg[key] = bool(cfg[key])
     return cfg, errors

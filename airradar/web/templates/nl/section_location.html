@@ -1,0 +1,16 @@
+<section><h2>THUISPOSITIE</h2>
+<label for="location">Breedte, lengte</label>
+<input type="text" class="big" id="location" name="location" value="$location" inputmode="decimal"
+ autocomplete="off" oninput="typedLoc()">
+<input type="hidden" id="home_label" name="home_label" value="$home_label">
+<div class="target"><span id="target">$target</span>
+<a id="maplink" href="$map_url" target="_blank" rel="noopener">KAART</a></div>
+$error
+<div class="hint">Het midden van de radar. Plak coördinaten van een kaart (Google Maps: klik met rechts op je huis,
+klik op de getallen), kies een luchthaven of gebruik je positie. Druk daarna op Opslaan.</div>
+<div id="locmsg" class="hint" role="status"></div>
+<button type="button" onclick="locate()">Gebruik mijn positie</button>
+<label for="apq">Luchthaven zoeken</label>
+<input type="text" id="apq" placeholder="NAAM, PLAATS, EHAM / AMS" autocomplete="off" oninput="findAirport()">
+<ul id="aplist" class="results"></ul>
+</section>

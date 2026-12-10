@@ -76,6 +76,7 @@ def form_to_config(form, current):
     data["rotation"] = one("rotation", "0")
     data["update_channel"] = one("update_channel", current.get("update_channel", "stable"))
     data["auto_update_every"] = one("auto_update_every", current.get("auto_update_every", "weekly"))
+    data["language"] = one("language", current.get("language", "en"))
     data["source"] = one("source")
     data["fallback_source"] = one("fallback_source")
     data["ogn_types"] = parse_ogn_types(form)

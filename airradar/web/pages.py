@@ -3,6 +3,7 @@
 Each function returns HTML: it works out the values and fills a template from
 templates/. The HTTP side is in server.py.
 """
+import json
 from html import escape as e
 
 from .. import i18n
@@ -31,6 +32,7 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
         lang=i18n.language(),
         css=templates.text("style.css"),
         js=templates.text("app.js"),
+        js_texts=js_texts(),
         health_level=e(status.get("health_level", "")),
         health=e(status.get("health", t("health_waiting"))),
         banner=banner(saved, failed, f.errors),
@@ -44,6 +46,13 @@ def render_page(cfg, status, errors=None, raw=None, saved=False, wifi=None, fail
         software=section_software(f),
         version=e(update.version()),
     )
+
+
+def js_texts():
+    """Texts for app.js as a JavaScript object (safe inside <script>)."""
+    texts = i18n.texts("js_")
+    texts.update((c, t(c)) for c in ("stable", "alpha"))
+    return json.dumps(texts, ensure_ascii=False).replace("</", "<\\/")
 
 
 def banner(saved, failed, errors):
@@ -61,7 +70,7 @@ def status_rows(status):
     rows = "".join(
         f'<dt>{e(t("st_" + k))}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
         f'{e(str(status.get(k, "")))}</dd>' for k in STATUS_ROWS)
-    return rows + (f'<dt>{t("st_ip")}</dt><dd>{e(local_ip() or "none")}</dd>'
+    return rows + (f'<dt>{t("st_ip")}</dt><dd>{e(local_ip() or t("none"))}</dd>'
                    f'<dt>{t("st_mac")}</dt><dd>{e(mac_address())}</dd>')
 
 
@@ -102,7 +111,7 @@ def section_data(f):
         per_hour=f"{3600 / cfg['poll_seconds']:.0f}",
         api_key=f.value("adsblol_api_key", cfg["adsblol_api_key"]),
         api_key_error=f.error("adsblol_api_key"),
-        adsblol_daily_limit=f.number("adsblol_daily_limit", "100", " (/day)"),
+        adsblol_daily_limit=f.number("adsblol_daily_limit", "100", t("unit_day")),
         minutes=f"{minutes:.0f}",
     )
 
@@ -114,7 +123,8 @@ def section_ogn(f):
         "section_ogn.html",
         toggle=f.toggle("ogn"),
         installed=f"ogn-client {e(client)}" if client else t("none"),
-        types=checkboxes("ogn_types", ogn_mod.TYPE_CHOICES, set(f.cfg["ogn_types"])),
+        types=checkboxes("ogn_types", [(t("ogn_t_" + "_".join(map(str, codes))), codes)
+                                        for _, codes in ogn_mod.TYPE_CHOICES], set(f.cfg["ogn_types"])),
         error=f.error("ogn_types"),
     )
 
@@ -129,6 +139,7 @@ def section_display(f):
         vector_seconds=f.number("vector_seconds", "5", " (s)"),
         details_seconds=f.number("details_seconds", "1", " (s)"),
         fps=f.number("fps", "1", " (fps)"),
+        language=choice("language", list(i18n.LANGUAGES.items()), f.cfg["language"]),
         rotation=choice("rotation", [(str(d), f"{d}°") for d in (0, 90, 180, 270)], str(f.cfg["rotation"])),
         rotation_error=f.error("rotation"),
         touch_swap_xy=f.toggle("touch_swap_xy"),

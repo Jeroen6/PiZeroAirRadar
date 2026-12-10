@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from . import __version__
+from .i18n import t
 
 UPDATER = "/usr/local/bin/airradar-update"
 STATUS = "/var/lib/pizeroairradar/update.json"
@@ -34,23 +35,23 @@ def check(channel=None):
     """{"current", "latest", "update": bool} or {"error": ...}. Takes a few seconds (git ls-remote).
     channel: "stable" or "alpha"; None uses the saved setting."""
     if not available():
-        return {"error": "Updates need the radar's git checkout: install from a git clone."}
+        return {"error": t("upd_need_checkout")}
     try:
         r = subprocess.run(["/usr/bin/python3", UPDATER, "--check", "--json"]
                            + ([f"--{channel}"] if channel in ("stable", "alpha") else []),
                            capture_output=True, text=True, timeout=120)
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as e:
-        return {"error": f"check failed: {e}"}
+        return {"error": t("upd_check_failed", error=e)}
 
 
 def start_install():
     """Start the update in its own service; the radar restarts when it installs."""
     if not available():
-        return "Updates are only available on the radar."
+        return t("upd_only_radar")
     r = subprocess.run(["systemctl", "start", "--no-block", "airradar-update.service"],
                        capture_output=True, text=True)
-    return None if r.returncode == 0 else (r.stderr.strip() or "could not start the update")
+    return None if r.returncode == 0 else (r.stderr.strip() or t("upd_start_failed"))
 
 
 def last_status():

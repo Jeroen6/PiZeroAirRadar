@@ -1,0 +1,14 @@
+<p class="sub">Kies het Wi-Fi-netwerk dat de radar moet gebruiken.</p>$message
+<form method="post" action="/wifi">
+<section><h2>NETWERKEN</h2>$networks
+<label for="ssid_manual">Of typ een netwerknaam</label>
+<input type="text" id="ssid_manual" name="ssid_manual" maxlength="32" autocomplete="off">
+<label class="check" style="border:0"><input type="checkbox" name="hidden"> Dit netwerk is verborgen</label>
+</section>
+<section><h2>WACHTWOORD</h2>
+<input type="password" id="password" name="password" maxlength="63" autocomplete="off">
+<label class="check" style="border:0"><input type="checkbox" onclick="password.type=this.checked?'text':'password'"> Wachtwoord tonen</label>
+<div class="hint">Laat leeg voor een open netwerk.</div>$errors
+</section>
+<button type="submit" class="save">VERBINDEN</button>
+</form>

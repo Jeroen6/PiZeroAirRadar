@@ -10,6 +10,8 @@ import os
 
 import pygame
 
+from .i18n import t as tr
+
 W = H = 480
 CX = CY = 240
 SCREEN = pygame.Rect(0, 0, W, H)
@@ -171,7 +173,7 @@ class Menu:
         s = pygame.Surface((self.W, self.H))
         s.fill(K["bg"])
         pygame.draw.rect(s, K["dim"], s.get_rect(), 1)
-        title = t.render("QUICK SET", 15, K["dim"], "sans")
+        title = t.render(tr("mn_title"), 15, K["dim"], "sans")
         s.blit(title, title.get_rect(midtop=(self.W // 2, 14)))
         self.targets = []
         ox, oy = self.rect.topleft
@@ -195,17 +197,17 @@ class Menu:
             row(y, label)
             b = pygame.Rect(self.W - 18 - 76, y + 4, 76, 44)
             if on:
-                box(b, K["green"], 2, label="ON")
+                box(b, K["green"], 2, label=tr("on"))
             else:
-                box(b, K["off"], 1, label="OFF", text_color=K["white"])
+                box(b, K["off"], 1, label=tr("off"), text_color=K["white"])
             target(pygame.Rect(0, y, self.W, self.ROW), action)
 
         y = 44
-        toggle_row(y, "TRAILS", self.state["trails"], "trails")
+        toggle_row(y, tr("mn_trails"), self.state["trails"], "trails")
         y += self.ROW
-        toggle_row(y, "GND TFC", self.state["ground"], "ground")
+        toggle_row(y, tr("mn_ground"), self.state["ground"], "ground")
         y += self.ROW
-        row(y, "RANGE")
+        row(y, tr("mn_range"))
         for label, x, action in (("\u2212", self.W - 18 - 44 - 8 - 64 - 8 - 44, "range-"),
                                  ("+", self.W - 18 - 44, "range+")):
             b = pygame.Rect(x, y + 4, 44, 44)
@@ -214,8 +216,8 @@ class Menu:
         v = t.render(self.state["range"].upper(), 17, K["cyan"], "mono")
         s.blit(v, v.get_rect(center=(self.W - 18 - 44 - 8 - 32, y + 26)))
         y += self.ROW + 10
-        buttons = [("WI-FI SETUP", "wifi")] if self.state.get("wifi") else []
-        buttons.append(("CLOSE", "close"))
+        buttons = [(tr("mn_wifi"), "wifi")] if self.state.get("wifi") else []
+        buttons.append((tr("mn_close"), "close"))
         bw = (self.W - 36 - 10 * (len(buttons) - 1)) // len(buttons)
         for i, (label, action) in enumerate(buttons):
             b = pygame.Rect(18 + i * (bw + 10), y, bw, 46)
@@ -457,17 +459,17 @@ class Renderer:
         stale_after = max(20.0, 3 * poll_s)
         if age is None or age > stale_after:
             if age is None and not status.error:
-                lines = [(f"Connecting to {status.label}...", 24, C["warn"])]
+                lines = [(tr("scr_connecting", source=status.label), 24, C["warn"])]
             else:
-                head = "No data" if age is None else f"No new data for {int(age)} s"
+                head = tr("scr_no_data") if age is None else tr("scr_no_new_data", s=int(age))
                 lines = [(head, 30, C["warn"])]
                 if status.error:
                     err = status.error if len(status.error) <= 44 else status.error[:41] + "..."
                     lines.append((err, 17, C["dim"]))
-                lines.append(("Retrying automatically", 17, C["dim"]))
+                lines.append((tr("scr_retrying"), 17, C["dim"]))
             add(self._message(frame, lines, CY + 60))
         elif not inside:
-            s = self.text.render(f"No aircraft within {fmt_km(km)} km", 20, C["dim"])
+            s = self.text.render(tr("scr_no_aircraft", km=fmt_km(km)), 20, C["dim"])
             r = s.get_rect(center=(CX, CY + 60))
             frame.blit(s, r)
             add(r)
@@ -679,23 +681,24 @@ class Renderer:
         pygame.draw.rect(s, C["panel"], s.get_rect(), border_radius=12)
         pygame.draw.rect(s, C["panel_edge"], s.get_rect(), 2, border_radius=12)
         t = self.text
-        title = t.render(a.label() or (a.desc or "unknown").upper(), 30, C["ogn"] if a.src == "ogn" else C["tag"])
+        title = t.render(a.label() or (a.desc or tr("pn_unknown")).upper(), 30, C["ogn"] if a.src == "ogn" else C["tag"])
         s.blit(title, (14, 8))
         kind = " ".join(p for p in (a.reg if a.reg != a.label() else "", a.desc or a.type) if p)
         if a.src == "ogn":
             kind = "OGN" + (f"  {kind}" if kind and a.label() else "")
-        alt = "on ground" if a.ground else ("alt ?" if a.alt_m is None else f"{a.alt_m:,.0f} m".replace(",", " "))
+        alt = tr("pn_on_ground") if a.ground else (tr("pn_alt_unknown") if a.alt_m is None
+                                                 else f"{a.alt_m:,.0f} m".replace(",", " "))
         vs = "" if a.vrate_ms is None or a.ground else f"   {a.vrate_ms:+.1f} m/s"
-        spd = "speed ?" if a.speed_kmh is None else f"{a.speed_kmh:.0f} km/h"
+        spd = tr("pn_speed_unknown") if a.speed_kmh is None else f"{a.speed_kmh:.0f} km/h"
         trk = "" if a.track is None else f"   track {a.track:03.0f}°"
         lines = [
             kind[:34],
             alt + vs,
             spd + trk,
-            f"{a.dist:.1f} km at {a.bearing:03.0f}°" + (f"   sq {a.squawk}" if a.squawk else ""),
+            tr("pn_at", dist=f"{a.dist:.1f}", deg=f"{a.bearing:03.0f}") + (f"   sq {a.squawk}" if a.squawk else ""),
         ]
         if getattr(a, "santa", False):
-            lines[1] = f"Alt {a.alt_m:,.0f} m".replace(",", " ") + "   cargo: presents"
+            lines[1] = tr("pn_santa", alt=f"{a.alt_m:,.0f}".replace(",", " "))
         y = 36
         for line in lines:
             if line:
