@@ -116,7 +116,11 @@ LIMITS = {
     "web_port": (0, 65535),
     "adsblol_daily_limit": (0, 1000000),
 }
-RANGE_LIMITS = (0.5, 400.0)
+# Largest radar range. adsb.fi and adsb.lol answer up to 250 NM (463 km) and the
+# radar fetches 1.5x its range; above about 100 km a single-core Pi Zero W gets
+# busy and the screen crowded. OGN uses the same limit.
+MAX_RANGE_KM = 100.0
+RANGE_LIMITS = (0.5, MAX_RANGE_KM)
 MAX_PRESETS = 8
 
 
@@ -146,7 +150,12 @@ def normalize(data):
         except (TypeError, ValueError):
             bad(key, t("cfg_number", lo=f"{lo:g}", hi=f"{hi:g}"))
     try:
-        presets = sorted({round(float(p), 1) for p in cfg["range_presets_km"]})
+        presets = [round(float(p), 1) for p in cfg["range_presets_km"]]
+        if any(p > MAX_RANGE_KM for p in presets):
+            # An older config may have more: use the maximum instead of failing.
+            log.warning("Range presets above %g km lowered to %g km", MAX_RANGE_KM, MAX_RANGE_KM)
+            presets = [min(p, MAX_RANGE_KM) for p in presets]
+        presets = sorted(set(presets))
         if not presets or len(presets) > MAX_PRESETS:
             raise ValueError
         if any(not RANGE_LIMITS[0] <= p <= RANGE_LIMITS[1] for p in presets):

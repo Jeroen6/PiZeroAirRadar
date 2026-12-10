@@ -10,6 +10,7 @@ TEXTS = {
     # Form errors
     "err_location": "enter latitude and longitude, e.g. 52.3676, 4.9041",
     "err_range_presets": "enter numbers separated by commas, e.g. 5, 10, 25, 50",
+    "err_range_max": "at most {max} km: the data services and the Pi Zero have their limits",
     "err_ogn_types": "pick at least one kind of aircraft, or switch OGN off",
     "err_cannot_write": "could not write {path}: {error}",
     "err_wifi_ssid": "Pick a network or type its name.",

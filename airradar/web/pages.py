@@ -10,7 +10,7 @@ from .. import i18n
 from .. import ogn as ogn_mod
 from .. import update
 from .. import wifi as wifi_mod
-from ..config import MAX_PRESETS
+from ..config import MAX_PRESETS, MAX_RANGE_KM
 from ..feeds import adsblol_limit
 from ..i18n import t
 from . import templates
@@ -95,6 +95,7 @@ def section_range(f):
         ranges=choice("range_km", [(fmt(p), fmt(p)) for p in presets], fmt(f.cfg["range_km"])),
         presets=f.value("range_presets_km", ", ".join(fmt(p) for p in presets)),
         max_presets=MAX_PRESETS,
+        max_range=f"{MAX_RANGE_KM:g}",
         error=f.error("range_presets_km"),
     )
 

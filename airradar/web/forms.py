@@ -7,7 +7,7 @@ checks that only the page needs.
 import re
 
 from .. import wifi as wifi_mod
-from ..config import normalize
+from ..config import MAX_RANGE_KM, normalize
 from ..i18n import t
 
 # Fields that are typed as numbers on the page.
@@ -66,6 +66,8 @@ def form_to_config(form, current):
         errors["location"] = t("err_location")
     try:
         data["range_presets_km"] = parse_presets(raw["range_presets_km"])
+        if any(p > MAX_RANGE_KM for p in data["range_presets_km"]):
+            errors["range_presets_km"] = t("err_range_max", max=f"{MAX_RANGE_KM:g}")
     except ValueError:
         errors["range_presets_km"] = t("err_range_presets")
     data["adsblol_api_key"] = one("adsblol_api_key")

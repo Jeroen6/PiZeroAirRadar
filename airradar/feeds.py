@@ -17,6 +17,7 @@ import time
 from collections import Counter, deque
 
 from . import __version__
+from .config import MAX_RANGE_KM
 from .traffic import parse
 
 log = logging.getLogger(__name__)
@@ -214,7 +215,7 @@ class _Feed(threading.Thread):
     def __init__(self, home, radius_km, label):
         super().__init__(daemon=True)
         self.home = home
-        self.radius_km = radius_km
+        self.radius_km = min(radius_km, MAX_RANGE_KM)
         self.status = Status(label)
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -225,7 +226,7 @@ class _Feed(threading.Thread):
     def set_radius_km(self, km):
         # Used from the next scheduled poll: changing the range never causes
         # an extra API request.
-        self.radius_km = km
+        self.radius_km = min(km, MAX_RANGE_KM)
 
     def stop(self):
         self._stop.set()

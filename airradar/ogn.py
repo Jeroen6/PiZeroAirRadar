@@ -36,7 +36,7 @@ import urllib.request
 import zipfile
 
 from . import __version__
-from .config import SYSTEM_STATE_DIR
+from .config import MAX_RANGE_KM, SYSTEM_STATE_DIR
 from .feeds import API, Status
 from .i18n import t as tr
 from .traffic import FPM_TO_MS, FT_TO_M, KT_TO_KMH, parse
@@ -277,7 +277,7 @@ class OgnFeed(threading.Thread):
     def __init__(self, home, radius_km, types, record_path=None, replay_path=None, demo=0, ddb=None):
         super().__init__(daemon=True, name="ogn")
         self.home = home
-        self.radius_km = radius_km
+        self.radius_km = min(radius_km, MAX_RANGE_KM)
         self.types = set(types)
         self.status = Status("OGN")
         self.state = "starting"          # shown on the settings page
@@ -295,7 +295,7 @@ class OgnFeed(threading.Thread):
         self._parse_line = None
 
     def set_radius_km(self, km):
-        self.radius_km = km              # sent to the server as a new filter, no reconnect
+        self.radius_km = min(km, MAX_RANGE_KM)   # sent to the server as a new filter, no reconnect
 
     def set_types(self, types):
         self.types = set(types)

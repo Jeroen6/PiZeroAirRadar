@@ -10,6 +10,7 @@ TEXTS = {
     # Formulierfouten
     "err_location": "vul breedte- en lengtegraad in, bijv. 52.3676, 4.9041",
     "err_range_presets": "vul getallen in, gescheiden door komma's, bijv. 5, 10, 25, 50",
+    "err_range_max": "hoogstens {max} km: de databronnen en de Pi Zero hebben hun grenzen",
     "err_ogn_types": "kies minstens één soort toestel, of zet OGN uit",
     "err_cannot_write": "kon {path} niet schrijven: {error}",
     "err_wifi_ssid": "Kies een netwerk of typ de naam.",

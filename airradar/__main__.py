@@ -20,7 +20,7 @@ import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 from . import i18n, update  # noqa: E402
 from .i18n import t  # noqa: E402
 from .web import local_ip  # noqa: E402
-from .config import (State, default_config_path, default_state_path, load_config,  # noqa: E402
+from .config import (MAX_RANGE_KM, State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
 from .feeds import API, BUDGET, DemoFeed, LiveFeed, ReplayFeed, adsblol_limit, fmt_wait  # noqa: E402
@@ -205,7 +205,7 @@ def main(argv=None):
     state = State(state_path)
     BUDGET.load(os.path.splitext(state_path)[0] + "-api-budget.json")
     presets = cfg["range_presets_km"]
-    range_km = args.range_km or state.get("range_km") or cfg["range_km"]
+    range_km = min(args.range_km or state.get("range_km") or cfg["range_km"], MAX_RANGE_KM)
     home = Home(cfg["latitude"], cfg["longitude"])
     log.info("Home %.4f, %.4f; range %g km; presets %s; rotation %d",
              home.lat, home.lon, range_km, presets, cfg["rotation"])
