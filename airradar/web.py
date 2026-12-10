@@ -355,9 +355,9 @@ appear on the round screen; tap it to cancel. Also in the quick menu: hold a fin
     client = ogn_mod.client_version()
     # ogn-client is AGPL-3.0: it is not shipped with the radar, only installed when OGN is switched on.
     client_note = ('OGN beacons are decoded by <a href="https://github.com/glidernet/python-ogn-client" '
-                   'target="_blank" rel="noopener">ogn-client</a>, licensed AGPL-3.0, so it is not included '
-                   "with the radar: it is installed from PyPI (about 40 kB) when you switch OGN on and save. "
-                   + (f"Installed: ogn-client {e(client)}." if client else "Not installed yet."))
+                   'target="_blank" rel="noopener">ogn-client</a>, licensed AGPL-3.0. It is therefore not '
+                   "included with the radar, and is installed from PyPI when you switch OGN on and save. "
+                   + (f"Currently installed: ogn-client {e(client)}." if client else "Currently installed: none."))
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -416,9 +416,9 @@ Status above shows what it has used.</div>
 {toggle("ogn", "OGN TRAFFIC")}
 <div class="hint">Gliders and other light aircraft from the
 <a href="https://www.glidernet.org/" target="_blank" rel="noopener">Open Glider Network</a>, as a second
-source next to ADS-B: most gliders carry FLARM and no transponder, so adsb.fi never sees them.
-They show in yellow; gliders with a glider symbol and their climb rate. One open connection, no
-requests counted against adsb.fi. {client_note}</div>
+source next to ADS-B. Will be shown in yellow, and gliders with a glider symbol and their climb rate.
+OGN uses a single continuous open connection.<br/><br/>
+{client_note}</div>
 <div class="label">Show these OGN aircraft</div>
 <div>{ogn_checks}</div>
 {err("ogn_types")}
