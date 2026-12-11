@@ -141,8 +141,14 @@ TEXTS = {
     "mn_trails": "SPOREN",
     "mn_ground": "GRONDVERKEER",
     "mn_range": "BEREIK",
-    "mn_wifi": "WI-FI KIEZEN",
+    "mn_wifi": "WI-FI",
     "mn_close": "SLUITEN",
+    # Wi-Fi-submenu: QR-code naar de instellingenpagina, Wi-Fi resetten
+    "mw_title": "WI-FI",
+    "mw_scan": "SCAN VOOR DE INSTELLINGEN",
+    "mw_reset": "WI-FI RESET",
+    "mw_confirm": "NOG EEN KEER",
+    "mw_reset_hint": "START HET INSTELNETWERK",
     # Wi-Fi instellen op het ronde scherm
     "ws_title": "WI-FI INSTELLEN",
     "ws_scan": "SCAN OM TE VERBINDEN, OF VUL IN",

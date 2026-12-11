@@ -19,7 +19,8 @@ import pygame  # noqa: E402,F401  (import early so the env vars above apply)
 
 from . import i18n, update  # noqa: E402
 from .i18n import t  # noqa: E402
-from .web import local_ip  # noqa: E402
+from .web import local_ip, settings_url  # noqa: E402
+from .wifi import qr_matrix as wifi_qr_matrix  # noqa: E402
 from .config import (MAX_RANGE_KM, State, default_config_path, default_state_path, load_config,  # noqa: E402
                      save_config, writable_config_path)
 from .display import Rotator, merge_bands  # noqa: E402
@@ -252,9 +253,15 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    menu_qr = {}   # settings URL -> QR matrix, made once
+
     def menu_state():
+        url = settings_url(web.port if web else 80)
+        if url not in menu_qr:
+            menu_qr[url] = wifi_qr_matrix(url)
         return {"trails": cfg["trails"], "ground": cfg["show_ground"],
-                "range": f"{range_km:g} km", "wifi": wifi is not None}
+                "range": f"{range_km:g} km", "wifi": wifi is not None,
+                "url": url, "qr": menu_qr[url]}
 
     def persist():
         try:
@@ -353,8 +360,15 @@ def main(argv=None):
                         if action == "close":
                             renderer.menu = None
                         elif action == "wifi":
+                            menu.open_wifi()
+                            continue
+                        elif action == "wifi-reset":
+                            if not menu.reset_tapped(t0):
+                                continue
                             renderer.menu = None
-                            wifi.start_setup()
+                            if wifi:
+                                log.info("Wi-Fi reset from the quick menu: starting the setup network")
+                                wifi.start_setup()
                         elif action == "trails":
                             cfg["trails"] = not cfg["trails"]
                             renderer.trails = trails if cfg["trails"] else None

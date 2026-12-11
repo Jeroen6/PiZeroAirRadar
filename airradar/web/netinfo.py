@@ -14,6 +14,12 @@ def local_ip():
         s.close()
 
 
+def settings_url(port=80):
+    """mDNS address of the settings page, e.g. http://airradar.local/ (avahi on Pi OS)."""
+    host = socket.gethostname().split(".")[0].lower() or "airradar"
+    return f"http://{host}.local{'' if port in (80, None) else f':{port}'}/"
+
+
 def mac_address():
     """MAC of the interface with the default route (Linux), else of any interface."""
     try:

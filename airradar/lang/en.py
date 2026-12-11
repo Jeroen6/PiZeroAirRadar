@@ -142,8 +142,14 @@ TEXTS = {
     "mn_trails": "TRAILS",
     "mn_ground": "GND TFC",
     "mn_range": "RANGE",
-    "mn_wifi": "WI-FI SETUP",
+    "mn_wifi": "WI-FI",
     "mn_close": "CLOSE",
+    # Wi-Fi submenu: QR code of the settings page, reset Wi-Fi
+    "mw_title": "WI-FI",
+    "mw_scan": "SCAN FOR THE SETTINGS PAGE",
+    "mw_reset": "RESET WI-FI",
+    "mw_confirm": "TAP AGAIN",
+    "mw_reset_hint": "STARTS THE SETUP NETWORK",
     # Wi-Fi setup on the round screen (wifi.py)
     "ws_title": "WI-FI SETUP",
     "ws_scan": "SCAN TO JOIN, OR ENTER",

@@ -76,7 +76,8 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 - **Tap an aircraft** (or its label) for details: registration, type, altitude, climb rate, speed, track, distance, bearing, squawk. Tap the panel or wait 10 s to close it.
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
 - **Bezel text** (lower left): the home airport code when you picked one on the settings page, else the home coordinates. While the quick settings menu is open (hold a finger on the screen), it shows the version and the radar's IP address instead, so you know where to find the settings page. The settings page itself lists the IP and MAC address under Status.
-- **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi setup, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
+- **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
+- **Wi-Fi** in quick settings opens a page with a QR code of the settings page's address (`http://<hostname>.local/`, normally http://airradar.local/): scan it with a phone on the same network. **Reset Wi-Fi** starts Wi-Fi setup (see below); it asks for a second tap within 5 s, so a stray touch does not drop the network. Saved networks are kept. **Close** closes the menu.
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
 - Gray trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
@@ -92,7 +93,7 @@ If the radar has no network 90 seconds after it starts (new place, new router, c
 2. The setup page opens by itself (or go to http://10.42.0.1). Pick your Wi-Fi, type its password, press **Join**.
 3. The radar leaves setup and joins your Wi-Fi. If that fails (wrong password), the setup network comes back within a minute with the reason on screen.
 
-To change networks on purpose, hold a finger on the screen and tap **Wi-Fi setup** in the quick settings, or use **Start Wi-Fi setup** in the Wi-Fi box of the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
+To change networks on purpose, hold a finger on the screen and tap **Wi-Fi**, then **Reset Wi-Fi** twice, in the quick settings, or use **Start Wi-Fi setup** in the Wi-Fi box of the settings page. Tap the screen to cancel and go back to the saved network. While in setup mode with nobody connected, the radar tries the saved networks again every 5 minutes, so a router that was off for a while does not leave it stuck. The Pi Zero W has one Wi-Fi radio, so the list of networks is scanned just before setup starts. Set `wifi_setup` to `false` to turn all of this off.
 
 ### Settings page
 

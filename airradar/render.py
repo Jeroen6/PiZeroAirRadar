@@ -151,14 +151,20 @@ class Menu:
     W, H = 300, 300
     ROW = 58
 
+    CONFIRM_S = 5.0          # "reset Wi-Fi" needs a second tap within this time
+
     def __init__(self, text, state, now, timeout=15.0):
         self.text = text
-        self.state = state       # {"trails": bool, "ground": bool, "range": "10 km", "wifi": bool}
+        # {"trails": bool, "ground": bool, "range": "10 km",
+        #  "wifi": bool (Wi-Fi reset possible), "url": settings page, "qr": matrix or None}
+        self.state = state
         self.until = now + timeout
         self.timeout = timeout
         self.rect = pygame.Rect(0, 0, self.W, self.H)
         self.rect.center = (CX, CY)
         self.targets = []        # (screen rect, action)
+        self.page = "main"       # "main" | "wifi" (QR code of the settings page, reset)
+        self.confirm_until = 0.0
         self.surface = self._build()
 
     def touch(self, now):
@@ -168,14 +174,94 @@ class Menu:
         self.state = state
         self.surface = self._build()
 
+    def open_wifi(self):
+        self.page, self.confirm_until = "wifi", 0.0
+        self.surface = self._build()
+
+    def reset_tapped(self, now):
+        """True on the second tap within CONFIRM_S: then reset Wi-Fi."""
+        if now < self.confirm_until:
+            return True
+        self.confirm_until = now + self.CONFIRM_S
+        self.surface = self._build()
+        return False
+
+    def tick(self, now):
+        """Drop an unconfirmed reset after CONFIRM_S; True when the menu changed."""
+        if self.confirm_until and now >= self.confirm_until:
+            self.confirm_until = 0.0
+            self.surface = self._build()
+            return True
+        return False
+
     def _build(self):
-        t = self.text
         s = pygame.Surface((self.W, self.H))
         s.fill(K["bg"])
         pygame.draw.rect(s, K["dim"], s.get_rect(), 1)
+        self.targets = []
+        if self.page == "wifi":
+            self._build_wifi(s)
+        else:
+            self._build_main(s)
+        return s
+
+    def _target(self, r, action):
+        self.targets.append((r.move(*self.rect.topleft), action))
+
+    def _button(self, s, r, label, kind):
+        """kind: "close" (filled cyan), "warn" (amber outline), "danger" (filled red)."""
+        if kind == "close":
+            color, fill, text_color, face = K["cyan"], K["cyan"], K["bg"], "bold"
+        elif kind == "danger":
+            color, fill, text_color, face = K["red"], K["red"], K["white"], "bold"
+        else:
+            color, fill, text_color, face = K["amber"], None, K["amber"], "sans"
+        if fill:
+            s.fill(fill, r)
+        pygame.draw.rect(s, color, r, 1)
+        g = self.text.render(label, 14, text_color, face)
+        s.blit(g, g.get_rect(center=r.center))
+
+    def _button_row(self, s, y, buttons):
+        bw = (self.W - 36 - 10 * (len(buttons) - 1)) // len(buttons)
+        for i, (label, action, kind) in enumerate(buttons):
+            b = pygame.Rect(18 + i * (bw + 10), y, bw, 46)
+            self._button(s, b, label, kind)
+            self._target(b, action)
+
+    def _build_wifi(self, s):
+        t = self.text
+        title = t.render(tr("mw_title"), 15, K["dim"], "sans")
+        s.blit(title, title.get_rect(midtop=(self.W // 2, 14)))
+        url = self.state.get("url") or ""
+        qr = self.state.get("qr")
+        y = 38
+        if qr:
+            px = max(2, min(6, 150 // len(qr)))
+            q = Renderer._qr(qr, px)
+            s.blit(q, q.get_rect(midtop=(self.W // 2, y)))
+            y += q.get_height() + 8
+        else:
+            y += 50
+        shown = url.split("://", 1)[-1].rstrip("/").upper()
+        u = t.render(shown, 15 if qr else 19, K["cyan"], "mono")
+        s.blit(u, u.get_rect(midtop=(self.W // 2, y)))
+        y += u.get_height() + 4
+        confirming = self.confirm_until > 0
+        hint = t.render(tr("mw_reset_hint" if confirming else "mw_scan"), 12,
+                        K["amber"] if confirming else K["dim"], "sans")
+        s.blit(hint, hint.get_rect(midtop=(self.W // 2, y)))
+        buttons = []
+        if self.state.get("wifi"):
+            buttons.append((tr("mw_confirm"), "wifi-reset", "danger") if confirming
+                           else (tr("mw_reset"), "wifi-reset", "warn"))
+        buttons.append((tr("mn_close"), "close", "close"))
+        self._button_row(s, self.H - 18 - 46, buttons)
+
+    def _build_main(self, s):
+        t = self.text
         title = t.render(tr("mn_title"), 15, K["dim"], "sans")
         s.blit(title, title.get_rect(midtop=(self.W // 2, 14)))
-        self.targets = []
         ox, oy = self.rect.topleft
 
         def target(r, action):
@@ -216,17 +302,7 @@ class Menu:
         v = t.render(self.state["range"].upper(), 17, K["cyan"], "mono")
         s.blit(v, v.get_rect(center=(self.W - 18 - 44 - 8 - 32, y + 26)))
         y += self.ROW + 10
-        buttons = [(tr("mn_wifi"), "wifi")] if self.state.get("wifi") else []
-        buttons.append((tr("mn_close"), "close"))
-        bw = (self.W - 36 - 10 * (len(buttons) - 1)) // len(buttons)
-        for i, (label, action) in enumerate(buttons):
-            b = pygame.Rect(18 + i * (bw + 10), y, bw, 46)
-            if action == "close":
-                box(b, K["cyan"], fill=K["cyan"], label=label, size=14, face="bold", text_color=K["bg"])
-            else:
-                box(b, K["amber"], label=label, size=14, face="sans")
-            target(b, action)
-        return s
+        self._button_row(s, y, [(tr("mn_wifi"), "wifi", "warn"), (tr("mn_close"), "close", "close")])
 
     def draw(self, frame):
         frame.blit(self.surface, self.rect)
@@ -485,6 +561,7 @@ class Renderer:
             if now > self.menu.until:
                 self.menu = None
             else:
+                self.menu.tick(now)
                 add(self.menu.draw(frame))
 
         if now < self.toast_until and self.menu is None:   # the menu shows the range itself

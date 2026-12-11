@@ -109,20 +109,24 @@ def connection_names():
     return set(split_terse(l)[0] for l in out.splitlines()) if ok else set()
 
 
-def wifi_qr(ssid, password):
-    """QR matrix (list of rows of bools) a phone camera reads as "join this
-    Wi-Fi", or None when python3-qrcode is not installed."""
+def qr_matrix(data):
+    """QR matrix (list of rows of bools) for any text, or None when
+    python3-qrcode is not installed."""
     try:
         import qrcode
     except ImportError:
         return None
-
-    def esc(s):
-        return re.sub(r'([\\;,:"])', r"\\\1", s)
     q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_L)
-    q.add_data(f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;")
+    q.add_data(data)
     q.make(fit=True)
     return q.get_matrix()
+
+
+def wifi_qr(ssid, password):
+    """QR matrix a phone camera reads as "join this Wi-Fi", or None."""
+    def esc(s):
+        return re.sub(r'([\\;,:"])', r"\\\1", s)
+    return qr_matrix(f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;")
 
 
 PASSWORD_FILE = "/var/lib/pizeroairradar/wifi-setup-password"
