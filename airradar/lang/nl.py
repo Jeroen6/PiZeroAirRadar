@@ -27,6 +27,7 @@ TEXTS = {
     "st_ogn": "OGN",
     "st_uptime": "ACTIEF",
     "st_ip": "IP-ADRES",
+    "st_name": "NETWERKNAAM",
     "st_mac": "MAC-ADRES",
     "health_waiting": "WACHTEN",
     "none": "geen",

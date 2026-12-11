@@ -15,7 +15,7 @@ from ..feeds import adsblol_limit
 from ..i18n import t
 from . import templates
 from .forms import fmt
-from .netinfo import local_ip, mac_address
+from .netinfo import local_ip, mac_address, mdns_name
 from .widgets import Fields, checkboxes, choice
 
 # Status box: status key -> label key. The page's script updates these by id (st-<key>).
@@ -71,6 +71,7 @@ def status_rows(status):
         f'<dt>{e(t("st_" + k))}</dt><dd id="st-{k}"{" class=ok" if k == "data_age" and level == "ok" else ""}>'
         f'{e(str(status.get(k, "")))}</dd>' for k in STATUS_ROWS)
     return rows + (f'<dt>{t("st_ip")}</dt><dd>{e(local_ip() or t("none"))}</dd>'
+                   f'<dt>{t("st_name")}</dt><dd>{e(mdns_name())}</dd>'
                    f'<dt>{t("st_mac")}</dt><dd>{e(mac_address())}</dd>')
 
 

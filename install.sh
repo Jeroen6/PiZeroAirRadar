@@ -10,11 +10,14 @@
 # a normal evdev device ("generic ft5x06") through the i2c-gpio bus in the
 # Pimoroni overlay.
 #
-# Usage:  sudo bash install.sh [--yes] [--reboot] [--force] [--app-only]
+# Usage:  sudo bash install.sh [--yes] [--reboot] [--force] [--app-only] [--keep-hostname]
 #   --yes       do not ask before changing config.txt
 #   --reboot    reboot when done
 #   --force     continue even if pre-flight checks fail
 #   --app-only  only (re)install the radar app; leave the display setup alone
+#               (and the hostname: this is what airradar-update runs)
+#   --keep-hostname  do not rename a Pi called airradar or raspberrypi to
+#               airradar-XXXX (last 4 characters of the Wi-Fi MAC address)
 #
 # Safe to run more than once. Undo with: sudo bash uninstall.sh
 
@@ -39,13 +42,15 @@ ASSUME_YES=0
 DO_REBOOT=0
 FORCE=0
 APP_ONLY=0
+KEEP_HOSTNAME=0
 for arg in "$@"; do
     case "$arg" in
         --yes|-y) ASSUME_YES=1 ;;
         --reboot) DO_REBOOT=1 ;;
         --force) FORCE=1 ;;
         --app-only) APP_ONLY=1 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        --keep-hostname) KEEP_HOSTNAME=1 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -106,6 +111,8 @@ if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
     echo "  - build and install the HyperPixel 2.1 Round overlay"
     echo "  - disable vc4 KMS, SPI and I2C in $CONFIG (a backup is made)"
     echo "  - install the radar app as airradar.service (and turn off the console login on tty1)"
+    echo "  - rename a Pi called airradar or raspberrypi to airradar-XXXX (unique .local name;"
+    echo "    skip with --keep-hostname)"
     echo
     read -r -p "Continue? [y/N] " answer
     case "$answer" in y|Y|yes|YES) ;; *) die "Aborted." ;; esac
@@ -291,11 +298,52 @@ if [ "$APP_ONLY" -eq 1 ]; then
     exit 0
 fi
 
+# --- Unique network name -----------------------------------------------------------
+# Two radars both called "airradar" fight over airradar.local: Avahi renames
+# the second one to airradar-2.local. airradar-89ab matches the Wi-Fi setup
+# network AirRadar-setup-89AB. Only the default names are changed, so a
+# hostname you picked yourself stays.
+set_unique_hostname() {
+    local current new mac
+    current="$(hostname)"
+    if [ "$KEEP_HOSTNAME" -eq 1 ]; then
+        ok "Hostname $current kept (--keep-hostname)"
+        return
+    fi
+    case "$current" in
+        airradar|raspberrypi) ;;
+        *) ok "Hostname $current kept"; return ;;
+    esac
+    mac="$(tr -d ':\n' < /sys/class/net/wlan0/address 2>/dev/null || true)"
+    if [ "${#mac}" -ne 12 ]; then
+        warn "No Wi-Fi MAC address found: hostname $current kept"
+        return
+    fi
+    new="airradar-${mac: -4}"
+    new="${new,,}"
+    info "Renaming this Pi from $current to $new"
+    hostnamectl set-hostname "$new"
+    if grep -Eq '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
+        sed -i -E "s/^(127\.0\.1\.1[[:space:]]+).*/\1$new/" /etc/hosts
+    else
+        printf '127.0.1.1\t%s\n' "$new" >> /etc/hosts
+    fi
+    systemctl try-restart avahi-daemon.service 2>/dev/null || true
+    ok "Hostname $new: settings page http://$new.local/, ssh <user>@$new.local"
+    RENAMED="$new"
+    OLD_NAME="$current"
+}
+
+RENAMED=""
 install_display
+set_unique_hostname
 install_app
 
 echo
 info "Done. Next steps:"
+if [ -n "$RENAMED" ]; then
+    echo "  0. This Pi is now $RENAMED.local (was $OLD_NAME.local): use that for ssh and the settings page."
+fi
 echo "  1. Set your home location:  sudo nano $ETC_DIR/config.json"
 echo "  2. Power-cycle the Pi (unplug for 10 s). A warm reboot can leave the panel black."
 echo "     The radar starts by itself. Logs: journalctl -u airradar -f"

@@ -42,8 +42,9 @@ What it does:
 - backs up `config.txt`, disables vc4 KMS, SPI, I2C and audio (they clash with the display pins), and adds a marked display block
 - installs `python3-pygame`, the radar app in `/opt/pizeroairradar/app`, the `airradar` command and `airradar.service` (starts at boot, restarts on failure), and turns off the console login on the round screen (`getty@tty1`; SSH is unaffected)
 - creates `/etc/pizeroairradar/config.json` from `config.example.json` if it does not exist yet
+- renames a Pi called `airradar` or `raspberrypi` to **`airradar-XXXX`**, XXXX being the last four characters of its Wi-Fi MAC address (the same as in the setup network AirRadar-setup-XXXX), so two radars on one network never share a `.local` name. The installer prints the new name; from then on use `<user>@airradar-xxxx.local` for ssh. A hostname you picked yourself is kept, and so is any name with `--keep-hostname`. Updates (`--app-only`, `airradar-update`) never rename, so a radar installed before this keeps `airradar.local`.
 
-Then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black) and set your home location on the settings page, **http://airradar.local/** (see below).
+Then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black) and set your home location on the settings page, **http://airradar-xxxx.local/** (see below). The radar's own name is also under Wi-Fi in the quick settings (as a QR code) and in the Status box of the settings page.
 
 ### Updating
 
@@ -77,7 +78,7 @@ To try code that is not on GitHub yet, copy the folder over and run `sudo bash i
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
 - **Bezel text** (lower left): the home airport code when you picked one on the settings page, else the home coordinates. While the quick settings menu is open (hold a finger on the screen), it shows the version and the radar's IP address instead, so you know where to find the settings page. The settings page itself lists the IP and MAC address under Status.
 - **Hold a finger on the screen for 1.5 s** to open quick settings: trails on/off, ground traffic on/off, range - and +, Wi-Fi, Close. It closes by itself after 15 s, or tap outside it. Changes are saved, like on the settings page.
-- **Wi-Fi** in quick settings opens a page with a QR code of the settings page's address (`http://<hostname>.local/`, normally http://airradar.local/): scan it with a phone on the same network. **Reset Wi-Fi** starts Wi-Fi setup (see below); it asks for a second tap within 5 s, so a stray touch does not drop the network. Saved networks are kept. **Close** closes the menu.
+- **Wi-Fi** in quick settings opens a page with a QR code of the settings page's address (the `.local` name Avahi publishes, like http://airradar-89ab.local/, written out below it): scan it with a phone on the same network. **Reset Wi-Fi** starts Wi-Fi setup (see below); it asks for a second tap within 5 s, so a stray touch does not drop the network. Saved networks are kept. **Close** closes the menu.
 - Red triangles point along the track; the magenta line shows where the aircraft will be in 30 s. Orange dots on the outer ring are aircraft just outside the range.
 - Gray trails show the path of the last 2 minutes, fading out toward the older end. They are built from the regular downloads (no extra API requests) and redrawn once per download.
 - Positions refresh every 5 s and move smoothly in between (dead reckoning, 10 fps).
@@ -97,7 +98,7 @@ To change networks on purpose, hold a finger on the screen and tap **Wi-Fi**, th
 
 ### Settings page
 
-Open **http://airradar.local/** on a phone or PC on the same network (or the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. It is styled like a cockpit display: white labels, cyan for values you can set, green for on / OK, magenta for the home airport, amber for caution, red only for failures. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
+Open **http://airradar-xxxx.local/** (the radar's name, see install; older installs: http://airradar.local/) on a phone or PC on the same network, or scan the QR code under Wi-Fi in the quick settings (or use the Pi's IP address, which the log shows as `Settings page: http://...`). It shows what the radar is doing now (data source, last update, aircraft in range, frame rate) and lets you change every setting below. It is styled like a cockpit display: white labels, cyan for values you can set, green for on / OK, magenta for the home airport, amber for caution, red only for failures. Saving applies at once, no restart, and is written to `/etc/pizeroairradar/config.json`, so it survives a reboot. For the home location you can:
 
 - paste coordinates copied from a map, like `52.3676, 4.9041`
 - search an airport by name, town or code (`EHAM`, `AMS`, `Teuge`) and pick it: about 19,000 airports and airfields from [OurAirports](https://ourairports.com/data/), stored on the Pi
