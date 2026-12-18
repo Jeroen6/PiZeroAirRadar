@@ -173,10 +173,13 @@ def section_software(f):
         upd = templates.fill("software_update.html", last_failed=last_failed)
     else:
         upd = templates.fill("software_update_unavailable.html")
+    url = update.source_url()
+    source = templates.fill("software_source.html", url=e(url), label=e(url.split("://", 1)[1])) if url else ""
     return templates.fill(
         "section_software.html",
         version=e(update.version()),
         update=upd,
+        source=source,
         channel=choice("update_channel", [(c, t(c)) for c in ("stable", "alpha")], f.cfg["update_channel"]),
         auto_update=f.toggle("auto_update"),
         every=choice("auto_update_every", [(c, t(c)) for c in ("daily", "weekly", "monthly")],

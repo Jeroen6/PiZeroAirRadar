@@ -4,6 +4,7 @@ own systemd service so it survives the restart of the radar."""
 import datetime
 import json
 import os
+import re
 import subprocess
 import time
 
@@ -11,6 +12,8 @@ from . import __version__
 from .i18n import t
 
 UPDATER = "/usr/local/bin/airradar-update"
+SRC = "/opt/pizeroairradar/src"
+DEFAULT_SOURCE = "https://github.com/Jeroen6/PiZeroAirRadar"   # as DEFAULT_REMOTE in install.sh
 STATUS = "/var/lib/pizeroairradar/update.json"
 AUTO_HOUR = 3           # local time; the updater does nothing when already up to date
 
@@ -28,7 +31,32 @@ def version():
 
 
 def available():
-    return os.path.exists(UPDATER) and os.path.isdir("/opt/pizeroairradar/src/.git")
+    return os.path.exists(UPDATER) and os.path.isdir(f"{SRC}/.git")
+
+
+def web_url(remote):
+    """The web page of a git remote (https or ssh), without any login in it; None when it has none."""
+    m = (re.match(r"https?://(?:[^@/]*@)?([^/@]+)/(.+)$", remote)
+         or re.match(r"ssh://(?:[^@/]*@)?([^/:@]+)(?::\d+)?/(.+)$", remote)
+         or re.match(r"(?:[^@/:]+@)([^/:@]+):(.+)$", remote))
+    if not m:
+        return None
+    path = re.sub(r"(\.git)?/*$", "", m.group(2))
+    return f"https://{m.group(1)}/{path}"
+
+
+def source_url():
+    """Web page of the repository the updater really uses: the origin of its
+    checkout. None for a remote without one (a folder). Without a checkout
+    (desktop): the project's own repository."""
+    if not available():
+        return DEFAULT_SOURCE
+    try:
+        r = subprocess.run(["git", "-C", SRC, "-c", f"safe.directory={SRC}", "remote", "get-url", "origin"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return web_url(r.stdout.strip()) if r.returncode == 0 else None
 
 
 def check(channel=None):
