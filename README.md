@@ -2,9 +2,17 @@
 
 A small air-traffic radar: a Raspberry Pi Zero W behind a Pimoroni HyperPixel 2.1 Round (480x480) showing aircraft around a home location, using an online ADS-B API (adsb.fi, with adsb.lol as fallback). Inspired by [ESP32 Plane Radar](https://github.com/MatixYo/ESp32-Plane-Radar).
 
-Status: **milestone 4, settings page.** Display and touch (milestone 1) and the radar app (milestone 2) work on the Pi.
+Gliders from the [Open Glider Network](https://www.glidernet.org/) are optional. The parser, ogn-client, is AGPL-3.0, so it is not included in this repository; the radar downloads it when you switch OGN on. Respect the [OGN data usage rules](https://www.glidernet.org/ogn-data-usage).
 
-## 1. Prepare the SD card
+3D print files are available in the [hardware](hardware/) folder: the console (`PiZeroAirRadarConsole.3mf`), its two side parts (`-L` and `-R`), and a PrusaSlicer project with all three (`-Project`).
+
+<img src="docs/montage.webp" width="900" alt="The 3D-printed radar console, the radar screen, the quick settings menu and the settings page">
+
+## Installation
+
+Follow the instructions below to install the application on a Raspberry Pi Zero W for a HyperPixel 2.1 Round.
+
+### 1. Prepare the SD card
 
 Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
 
@@ -14,25 +22,13 @@ Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
 
 Boot the Pi with the HyperPixel attached. The screen stays black until step 2.
 
-## 2. Install the display, touch and radar app
+### 2. Install the display, touch and radar app
 
-Get the code onto the Pi with git (needed for updates later, see below). While the GitHub repository is public:
+Log in to the Pi over SSH and paste this one line. It gets the code with git (needed for updates later, see below) and starts the installer:
 
 ```bash
-sudo apt-get install -y git
-git clone https://github.com/Jeroen6/PiZeroAirRadar.git
-cd PiZeroAirRadar
-sudo bash install.sh
+sudo apt-get update && sudo apt-get install -y git && git clone https://github.com/Jeroen6/PiZeroAirRadar.git && sudo bash PiZeroAirRadar/install.sh
 ```
-
-While it is private, copy your local clone (it includes the `.git` folder) from PowerShell instead, with the built-in OpenSSH `scp`; `<repo folder>` is where you cloned it on the PC:
-
-```powershell
-scp -r <repo folder> <user>@airradar.local:PiZeroAirRadar
-ssh <user>@airradar.local "cd PiZeroAirRadar && sudo bash install.sh"
-```
-
-Use `sudo bash install.sh` rather than `./install.sh`: `scp` from Windows does not keep the executable bit. Line endings are kept as LF by `.gitattributes`, even with `core.autocrlf=true`.
 
 What it does:
 
@@ -46,7 +42,7 @@ What it does:
 
 Then **power-cycle** the Pi (unplug for 10 s; a warm reboot can leave the panel black) and set your home location on the settings page, **http://airradar-xxxx.local/** (see below). The radar's own name is also under Wi-Fi in the quick settings (as a QR code) and in the Status box of the settings page.
 
-### Updating
+#### Updating
 
 The installer keeps a git checkout in `/opt/pizeroairradar/src`. To update:
 
@@ -68,11 +64,16 @@ git tag v0.3.0
 git push origin main v0.3.0
 ```
 
-**Private repository:** the Pi needs a read-only key. Run `sudo airradar-update --setup-key`; it prints a public key and the GitHub page to add it on (Settings, Deploy keys, leave write access off). Once the repository is public this is not needed.
+To try code that is not on GitHub yet, copy your local clone (it includes the `.git` folder) from PowerShell with the built-in OpenSSH `scp`; `<repo folder>` is where you cloned it on the PC:
 
-To try code that is not on GitHub yet, copy the folder over and run `sudo bash install.sh --app-only` from it, as above. `airradar-update` keeps its own checkout and only installs again when GitHub has a newer version.
+```powershell
+scp -r <repo folder> <user>@airradar-xxxx.local:PiZeroAirRadar-test
+ssh -t <user>@airradar-xxxx.local "cd PiZeroAirRadar-test && sudo bash install.sh --app-only"
+```
 
-## 3. Using the radar
+Use `sudo bash install.sh` rather than `./install.sh`: `scp` from Windows does not keep the executable bit. Line endings are kept as LF by `.gitattributes`, even with `core.autocrlf=true`. `airradar-update` keeps its own checkout and only installs again when GitHub has a newer version.
+
+## Using the radar
 
 - **Tap an aircraft** (or its label) for details: registration, type, altitude, climb rate, speed, track, distance, bearing, squawk. Tap the panel or wait 10 s to close it.
 - **Tap anywhere else** to cycle the range: 5, 10, 25, 50 km. The choice survives a reboot (`/var/lib/pizeroairradar/state.json`).
@@ -142,9 +143,9 @@ sudo airradar --replay /opt/pizeroairradar/samples/adsbfi-schiphol.json --lat 52
 sudo systemctl start airradar
 ```
 
-Display trouble? Stop the radar and use the milestone 1 tools: `airradar-check`, `sudo airradar-testpattern`, `sudo airradar-touchtest`.
+Display trouble? Stop the radar and use the display test tools: `airradar-check`, `sudo airradar-testpattern`, `sudo airradar-touchtest`.
 
-## 4. Run it on the PC
+## Run it on the PC
 
 The same app runs in a 480x480 window on Windows; the mouse acts as the touchscreen. Needs Python 3 and pygame:
 
@@ -160,7 +161,7 @@ Click = tap, right-click or `M` = hold (quick settings), `R` = next range, `F` =
 
 `--record traffic.jsonl` saves every live response; `--replay traffic.jsonl` plays it back, which is handy for testing without network.
 
-## 5. Gliders from OGN (optional)
+## Gliders from OGN (optional)
 
 Most gliders carry FLARM and no ADS-B transponder, so adsb.fi never sees them. With **OGN traffic** switched on (settings page, section *Gliders (OGN)*, off by default) the radar also reads the [Open Glider Network](https://www.glidernet.org/) live stream: one TCP connection to `aprs.glidernet.org:14580` with a range filter around home. OGN aircraft are yellow; gliders get a glider symbol and their climb rate in m/s on the tag. Pick which kinds of aircraft to show (default: gliders and tow planes). An aircraft that also sends ADS-B shows once, from ADS-B.
 
@@ -225,8 +226,15 @@ Pimoroni's kernel (KMS) driver for the Round has no touch support. With the lega
 ## Credits
 
 - Pimoroni hyperpixel2r: overlay and panel init (fetched at install time, not included here)
-- adsb.fi open data API (credit required by its terms; shown on screen)
+- [adsb.fi](https://adsb.fi/) open data API (credit required by its terms; shown on screen). Its data, including the saved response in `samples/`, is for personal, non-commercial use only
 - adsb.lol API (fallback; data under ODbL)
 - Open Glider Network live data (optional, ODbL; shown on screen as `+ OGN`), parsed with ogn-client (AGPL-3.0, downloaded on demand, not included here)
 - OurAirports airport data (public domain)
 - B612 fonts by the B612 Project / Airbus (SIL Open Font License, `airradar/data/fonts/OFL.txt`), used by the settings page and the on-screen menus
+
+## License
+
+- Code: [MIT](LICENSE.md)
+- Hardware (everything in `hardware/`) and the picture `docs/montage.webp`: [CC BY 4.0](hardware/LICENSE.md)
+
+Third-party parts and data keep their own licenses and terms, see Credits.
